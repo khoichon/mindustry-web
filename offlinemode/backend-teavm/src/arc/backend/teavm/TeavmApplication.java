@@ -277,8 +277,10 @@ public class TeavmApplication implements Application {
     @JSBody(params = "m", script = "console.error('[teavm-boot] ' + m);")
     public static native void bootError(String m);
 
-    /** Hides the page's boot progress overlay; no-op on pages without one (standalone build). */
-    @JSBody(script = "try{window.__msBootDone && window.__msBootDone();}catch(e){}")
+    /** Hides the page's boot progress overlay (no-op on pages without one, i.e. the standalone build)
+     *  and tells ms-diagnostics.js that boot finished, which stops its load watchdog. */
+    @JSBody(script = "try{window.__msBootDone && window.__msBootDone();}catch(e){}"
+        + "try{window.__msDiagBooted && window.__msDiagBooted();}catch(e){}")
     static native void bootOverlayDone();
 
     @JSBody(script = "return globalThis.__arcLocalClipboard || '';")
