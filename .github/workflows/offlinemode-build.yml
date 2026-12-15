@@ -8,8 +8,8 @@
 #
 # Source layout: this repo's offlinemode/ plus its two submodules
 # (arc @ teavm-backend, mindustry). The asset source jar (~150 MB, not
-# committed) is downloaded from Anuken's releases -- pinned to v159.7,
-# the exact build the project's assets were extracted from; override via
+# committed) is downloaded from Anuken's releases -- pinned to v160.8,
+# the release the mindustry submodule is pinned to; override via
 # the workflow_dispatch input for newer builds.
 name: Build offlinemode (TeaVM)
 
@@ -24,12 +24,12 @@ on:
       jar_url:
         description: 'Mindustry desktop jar URL (asset source)'
         required: false
-        default: 'https://github.com/Anuken/Mindustry/releases/download/v159.7/Mindustry.jar'
+        default: 'https://github.com/Anuken/Mindustry/releases/download/v160.8/Mindustry.jar'
 
 env:
-  # The release the local development jar was exported from (v8 build
-  # 159.7, 2026-07-19 -- see offlinemode/README.md section 1).
-  DEFAULT_JAR_URL: https://github.com/Anuken/Mindustry/releases/download/v159.7/Mindustry.jar
+  # Must match the mindustry submodule's release (v8 build 160.8), or new
+  # sprites show as error textures.
+  DEFAULT_JAR_URL: https://github.com/Anuken/Mindustry/releases/download/v160.8/Mindustry.jar
 
 jobs:
   build:
