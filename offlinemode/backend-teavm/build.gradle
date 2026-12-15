@@ -117,6 +117,17 @@ tasks.register('rewriteTeavmIncompatible') {
         }
         logger.lifecycle("rewriteTeavmIncompatible: rewrote isAnonymousClass in {} file(s)", files)
 
+        // ClassLoader.registerAsParallelCapable() is absent from TeaVM's
+        // classlib (ModClassLoader's static init calls it since v160). It only
+        // tunes class-loading locks, meaningless on TeaVM's single thread, and
+        // upstream already treats it as optional (try/catch for Android).
+        def pParallel = ~/(?m)^[ \t]*registerAsParallelCapable\(\);[ \t]*\r?\n/
+        fileTree(mindustryFiltered).matching { include '**/*.java' }.each { f ->
+            def s = f.text
+            def out = pParallel.matcher(s).replaceAll('')
+            if(out != s){ f.text = out; logger.lifecycle("rewriteTeavmIncompatible: removed registerAsParallelCapable() in {}", f.name) }
+        }
+
         // NOTE: this task edits staged files in place. If edits land while
         // compileJava considers its inputs unchanged, Gradle can skip the
         // recompile -- force with :compileJava --rerun-tasks when iterating

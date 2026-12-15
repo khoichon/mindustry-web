@@ -30,6 +30,7 @@ public class PhysicsProcess implements AsyncProcess{
     //one independent world per layer; layers never interact, so each can run on its own thread
     private PhysicsWorld[] physics;
     private Seq<PhysicRef> refs = new Seq<>(false, 20, PhysicRef.class);
+    private Seq<PhysicRef> pendingAdds = new Seq<>(false, 20, PhysicRef.class);
 
     private static volatile long maxPhysicsTime = 0;
 
@@ -48,13 +49,21 @@ public class PhysicsProcess implements AsyncProcess{
         PhysicRef ref = new PhysicRef(unit, body);
         refs.add(ref);
 
-        if(ref.lastLayer >= 0) physics[ref.lastLayer].add(body);
+        //defer adds until physics update is done
+        pendingAdds.add(ref);
     }
 
     @Override
     public void begin(){
         if(physics == null) return;
         boolean local = !Vars.net.client();
+
+        //flush newly added entities
+        for(int i = 0; i < pendingAdds.size; i++){
+           PhysicRef ref = pendingAdds.items[i];
+           if(ref.lastLayer >= 0) physics[ref.lastLayer].add(ref.body);
+        }
+        pendingAdds.clear();
 
         //move entities
         for(PhysicRef ref : refs){
