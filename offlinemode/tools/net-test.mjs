@@ -16,12 +16,14 @@ import {createRequire} from 'module';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import {fileURLToPath} from 'url';
 import {spawn} from 'child_process';
 
 const require = createRequire('/Users/chon/code/mindustry-web/package.json');
 const puppeteer = require('puppeteer-core');
 
-const repo = '/Users/chon/code/mindustry-weboffline/teavmbackend-cc';
+// the offlinemode/ folder, resolved from this script's location
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const webDir = path.join(repo, 'backend-teavm/build/web');
 const shots = path.join(repo, 'build/shots');
 fs.mkdirSync(shots, {recursive: true});
