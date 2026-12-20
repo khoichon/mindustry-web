@@ -11,8 +11,11 @@
            in this port (LoadRenderer crashed per-frame on real GPUs), so until
            the first rendered frame the page is otherwise pure black. WebAssets
            drives the bar through window.__msBootProgress while it prefetches
-           the ~700-file asset manifest; the backend hides the overlay via
-           window.__msBootDone() on the first successfully rendered frame.
+           the ~700-file asset manifest, then the game's own loading phase
+           drives it through window.__msBootLoading(pct); the backend hides
+           the overlay via window.__msBootDone() once loading has finished.
+           (Hiding it on the first frame left slow devices staring at a blank
+           gray canvas for minutes -- GitHub issue #2.)
            Everything no-ops when these elements are absent (standalone build). */
         #ms-boot { position: fixed; inset: 0; display: flex; flex-direction: column;
                    align-items: center; justify-content: center; gap: 14px;
@@ -70,9 +73,30 @@
             msBootSet('Loading assets ' + loaded + ' / ' + total, pct);
         };
         window.__msBootStatus = function (text) { msBootSet(text, 100); };
+        // Game-content loading (after the asset prefetch). Single steps such
+        // as content init can take a minute on low-end Chromebooks, so the
+        // label names the current step and an elapsed counter keeps ticking
+        // between frames to show the page is alive.
+        var msLoad = null;
+        function msLoadRender() {
+            if (!msLoad || !document.getElementById('ms-boot')) return;
+            var secs = Math.floor((Date.now() - msLoad.start) / 1000);
+            msBootSet('Loading game content\u2026 ' + msLoad.pct + '%' +
+                (msLoad.step ? ' \u00b7 ' + msLoad.step : '') + ' \u00b7 ' + secs + 's', msLoad.pct);
+        }
+        window.__msBootLoading = function (pct, step) {
+            if (!msLoad) {
+                msLoad = { start: Date.now(), pct: 0, step: '' };
+                msLoad.timer = setInterval(msLoadRender, 1000);
+            }
+            msLoad.pct = pct;
+            msLoad.step = step || '';
+            msLoadRender();
+        };
         window.__msBootDone = function () {
             var root = document.getElementById('ms-boot');
             if (root) root.remove();
+            if (msLoad) clearInterval(msLoad.timer);
             // once booted, check whether a newer build is deployed (GitHub
             // Pages build: the repo's latest; a self-hosted zip: whatever the
             // hoster now serves). No-cache refetch of the manifest, hash

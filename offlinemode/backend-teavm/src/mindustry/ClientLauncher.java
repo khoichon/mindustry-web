@@ -245,7 +245,11 @@ public abstract class ClientLauncher extends ApplicationCore implements Platform
                 }
             }
             try{
-                if(assets.update(1000 / loadingFPS)){
+                boolean loadDone = assets.update(1000 / loadingFPS);
+                // web: drive the page's boot overlay (LoadRenderer is disabled)
+                var current = assets.getCurrentLoading();
+                arc.backend.teavm.TeavmApplication.loadingProgress(assets.getProgress(), current == null ? "" : current.fileName);
+                if(loadDone){
                 if(loader != null) loader.dispose();
                 loader = null;
                 SoundPriority.init();
@@ -275,6 +279,7 @@ public abstract class ClientLauncher extends ApplicationCore implements Platform
 
                     //mark initialization as complete
                     finishLaunch();
+                    arc.backend.teavm.TeavmApplication.loadingDone();
                 }))));
             }
             }catch(Throwable t){
