@@ -1,0 +1,6 @@
+type: "Wall"
+health: 900
+category: "defense"
+requirements: ["testium/6"]
+envRequired: ["terrestrial"]
+insulated: true

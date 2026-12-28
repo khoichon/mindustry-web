@@ -775,6 +775,21 @@ session is everything since. Steps in order, with reasoning.)
     once) -- when instrumenting, grep the BUILT bundle for the marker
     string before believing a negative result.
 
+19. **Data mods load; jar and JavaScript mods say what they need.** The mod
+    loader was always compiled in, but any mod naming a built-in effect,
+    sound or sort failed with `NoSuchFieldException`: `ContentParser` finds
+    those with `getField(name)` on `Fx`, `Sounds`, `UnitSorts` and nine other
+    classes, and `TeavmReflectionPolicy` kept instance fields only. It now
+    keeps the public statics of exactly those classes (+0.3% JS). A jar mod
+    is refused with a message naming the fix (a mod build); a mod with
+    scripts imports, and says that its scripts won't run.
+    `tools/mod-test.mjs` installs `tools/fixtures/mods/*`, checks that every
+    content file was registered without errors, then opens
+    `tools/fixtures/data-mod-world.msav`, made by the official v160.8
+    server, which contains each of the fixture's blocks and units. Also
+    fixed: `DataImagePacker.unload()` left the global atlas pointing at
+    disposed patch textures (upstream has the same bug).
+
 ## 6. Verification status
 
 - `:backend-teavm:buildWeb` — **green** end to end (javac + annotation
@@ -804,8 +819,10 @@ session is everything since. Steps in order, with reasoning.)
   picked file exactly. Zip-archive imports (data import, mod zips) work
   through the patched in-memory `ZipFi`, and `exit()` drains pending
   IndexedDB writes before stopping (§5 item 12). See §5 item 11.
-- Not yet exercised: campaign sector launch in a live browser (the
-  §5-item-10 fix is expected to clear its `Error reading region "map"`),
+- `mod-test.mjs` — green on the data fixture, in the menu and in a world.
+  Three public data mods (Meld, Echo Fleet, Xanthia) load together with the
+  same content warnings as the official v160.8 server prints, and no errors.
+- Not yet exercised:
   the full data-import → exit → reload UI path (file layer verified with a
   real export; the Settings dialog intermittently renders empty under
   headless SwiftShader, blocking click automation — manual-verify),

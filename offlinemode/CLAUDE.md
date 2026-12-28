@@ -36,6 +36,10 @@ node tools/update-test.mjs               # boot-time update check: banner
                                          # sticks; the localStorage nocache
                                          # marker (Developer options toggle)
                                          # forces a full-network boot
+node tools/mod-test.mjs [mod ...]        # installs mods (default: the
+                                         # fixtures), fails on any content
+                                         # error, opens a save full of the
+                                         # fixture's blocks and units
 ```
 
 Fast iteration loop: edit → `buildWeb` (~1 min) → `boot-test.mjs`. TeaVM
@@ -149,7 +153,10 @@ other in both directions; separate sourceSets cannot express that):
   reflectable FIELDS on `arc.struct` crash the compiler with a bare NPE;
   a policy covering all arc+mindustry fields OOMs the 8 GiB Gradle
   daemon. If arc Json reports "Field not found"/"Error constructing",
-  grow `TeavmReflectionPolicy`'s package list.
+  grow `TeavmReflectionPolicy`'s package list. Static fields that mod JSON
+  refers to by name (`Fx`, `Sounds`, ...) are kept by an explicit class list
+  there; a new `field(X.class, ...)` in upstream's `ContentParser` needs X
+  added.
 - **Reflective walks over ANONYMOUS classes die silently** (task #4):
   TeaVM's Class has no `isAnonymousClass()`, and its reflective
   `getDeclaredClasses()`/superclass walk on an `Outer$N` class fails

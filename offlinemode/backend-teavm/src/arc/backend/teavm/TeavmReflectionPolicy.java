@@ -66,5 +66,20 @@ public class TeavmReflectionPolicy extends SimpleReflectionPolicy{
         // itself reflectively (e.g. an ObjectIntMap field), and reflectable
         // FIELDS on arc.struct crash the TeaVM compiler (see note above).
         selectPackage("arc.struct", true).reflectableMethods(m -> m.name().equals("<init>"));
+
+        // ContentParser resolves names in mod JSON ("craftEffect: smeltsmoke",
+        // "unitSort: strongest", "envRequired: space") with getField(name) on
+        // exactly these classes. Without their statics, any mod naming a
+        // built-in effect, sound or sort fails with NoSuchFieldException.
+        // Every one of these fields is assigned in the class's initializer, so
+        // keeping them costs metadata, not extra game code.
+        for(String name : new String[]{
+            "arc.graphics.Blending", "arc.math.Interp", "mindustry.content.Bullets", "mindustry.content.Fx",
+            "mindustry.content.Loadouts", "mindustry.entities.UnitSorts", "mindustry.entities.part.DrawPart$PartProgress",
+            "mindustry.gen.Musics", "mindustry.gen.Sounds", "mindustry.graphics.CacheLayer",
+            "mindustry.world.meta.BuildVisibility", "mindustry.world.meta.Env"
+        }){
+            selectClass(name).reflectableFields(f -> STATIC.test(f) && PUBLIC.test(f));
+        }
     }
 }

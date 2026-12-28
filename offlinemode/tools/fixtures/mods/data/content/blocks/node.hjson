@@ -1,0 +1,5 @@
+type: "PowerNode"
+category: "power"
+requirements: ["copper/3"]
+laserRange: 9
+maxNodes: 12

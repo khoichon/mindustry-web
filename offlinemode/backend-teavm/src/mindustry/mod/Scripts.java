@@ -47,7 +47,7 @@ public class Scripts implements Disposable{
     }
 
     public void run(Mods.LoadedMod mod, Fi file){
-        Log.warn("[scripts] Skipped script '@' -- JavaScript mods are disabled in the browser build.", file);
+        Log.warn("[scripts] Skipped '@' from '@': running it needs a mod build.", file.name(), mod.name);
     }
 
     @Override

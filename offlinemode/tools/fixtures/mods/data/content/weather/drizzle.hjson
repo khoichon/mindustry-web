@@ -1,0 +1,8 @@
+type: "ParticleWeather"
+color: "a0a0ff"
+particleRegion: "particle"
+sizeMax: 5
+density: 12000
+attrs: {light: -0.2, water: 0.1}
+sound: "rain"
+status: "wet"

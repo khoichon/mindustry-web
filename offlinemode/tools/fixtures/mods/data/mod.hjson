@@ -1,0 +1,6 @@
+name: "fixture-data"
+displayName: "Data Fixture"
+author: "mindustry-web tests"
+description: "Exercises every data-mod content type and every by-name lookup the content parser makes."
+version: 1.0
+minGameVersion: 160

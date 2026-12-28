@@ -1,0 +1,3 @@
+name: "Fixture patch"
+block.router.health: 321
+item.lead.cost: 2.5

@@ -1,0 +1,14 @@
+type: "GenericCrafter"
+size: 2
+health: 300
+category: "crafting"
+requirements: ["copper/40", "testium/5", {item: "lead", amount: 20}]
+consumes: {items: ["copper/2", "coal/1"], liquid: "water/0.1", power: 0.6}
+outputItem: "testium/1"
+craftTime: 40
+craftEffect: "smeltsmoke"
+updateEffect: {type: "ParticleEffect", particles: 4, lifetime: 30, colorFrom: "ff0000", colorTo: "00ff00", interp: "pow3Out", sizeInterp: "slope"}
+ambientSound: "loopSmelter"
+attributes: {heat: 1}
+drawer: ["DrawRegion", {type: "DrawFlame", flameColor: "ffaa66"}, {type: "DrawGlowRegion", blending: "additive", suffix: "-top"}]
+research: {parent: "graphite-press", requirements: ["copper/100"], objectives: [{type: "SectorComplete", preset: "groundZero"}, "copper"]}

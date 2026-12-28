@@ -1,0 +1,64 @@
+package mindustry.teavm;
+
+import arc.Events;
+import arc.struct.*;
+import arc.util.serialization.Jval;
+import mindustry.Vars;
+import mindustry.ctype.*;
+import mindustry.game.EventType.SaveLoadEvent;
+import mindustry.gen.Groups;
+import mindustry.mod.Mods.LoadedMod;
+import mindustry.world.Tile;
+import org.teavm.jso.JSBody;
+
+/**
+ * Publishes what the mod loader ended up with as window.__msModState, a JSON
+ * string, so tools/mod-test.mjs can check it without reading pixels. Set once,
+ * when loading has finished. If there are mods, window.__msModWorld then holds
+ * how many modded blocks and units each opened save contains.
+ */
+public class ModState{
+
+    public static void publish(){
+        Jval mods = Jval.newArray();
+        for(LoadedMod mod : Vars.mods.list()){
+            Jval errors = Jval.newArray(), content = Jval.newArray(), overrides = Jval.newArray();
+            var files = mod.root.child("content").findAll(f -> true).map(f -> f.nameWithoutExtension());
+            for(Seq<Content> list : Vars.content.getContentMap()){
+                for(Content c : list){
+                    if(!(c instanceof MappableContent m)) continue;
+                    if(c.minfo.mod == mod) content.add(m.name);
+                    //modified vanilla content keeps no owner, only the file that changed it
+                    else if(c.minfo.mod == null && c.minfo.sourceFile != null && files.contains(m.name)) overrides.add(m.name);
+                }
+            }
+            for(Content c : mod.erroredContent){
+                errors.add((c.minfo.sourceFile == null ? c.toString() : c.minfo.sourceFile.path()) + ": " + c.minfo.error);
+            }
+            mods.add(Jval.newObject()
+                .put("name", mod.name)
+                .put("file", mod.file.name())
+                .put("state", mod.state.name())
+                .put("java", mod.isJava())
+                .put("errors", errors)
+                .put("content", content)
+                .put("overrides", overrides));
+        }
+        set("__msModState", mods.toString());
+
+        if(Vars.mods.list().any()) Events.on(SaveLoadEvent.class, e -> {
+            ObjectIntMap<String> counts = new ObjectIntMap<>();
+            //not Groups.build: it leaves out blocks that never update, such as walls
+            for(Tile tile : Vars.world.tiles){
+                if(tile.isCenter() && tile.build != null && tile.block().minfo.mod != null) counts.increment(tile.block().name);
+            }
+            Groups.unit.each(u -> u.type.minfo.mod != null, u -> counts.increment(u.type.name));
+            Jval world = Jval.newObject();
+            for(var entry : counts) world.put(entry.key, entry.value);
+            set("__msModWorld", world.toString());
+        });
+    }
+
+    @JSBody(params = {"name", "json"}, script = "window[name] = json;")
+    private static native void set(String name, String json);
+}

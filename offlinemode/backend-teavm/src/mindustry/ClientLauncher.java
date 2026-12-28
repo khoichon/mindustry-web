@@ -283,6 +283,7 @@ public abstract class ClientLauncher extends ApplicationCore implements Platform
                     //mark initialization as complete
                     finishLaunch();
                     arc.backend.teavm.TeavmApplication.loadingDone();
+                    mindustry.teavm.ModState.publish();
                 }))));
             }
             }catch(Throwable t){
