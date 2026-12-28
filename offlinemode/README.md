@@ -76,6 +76,8 @@ backend-teavm/
     arc/util/{Buffers,NativeUtils,UnsafeBuffers,TeavmSimpleExecutor,TeavmFuture}.java
     mindustry/**              -- wholesale replacement copies (see §4.4)
   build/web/                  -- OUTPUT: mindustry.js + assets + manifest
+tools/browser.mjs             -- finds puppeteer-core/ws and Chrome for the tests
+                                 (NODE_PATH / CHROME_PATH override)
 tools/boot-test.mjs           -- headless-Chrome boot harness (puppeteer-core
                                  borrowed from the CheerpJ checkout)
 build/shots/                  -- screenshots from boot tests
@@ -590,9 +592,10 @@ session is everything since. Steps in order, with reasoning.)
     (failures count too, or the bar stalls one file short), and
     `TeavmApplication` hides the overlay on the first successfully
     rendered frame, so the gap between prefetch-done and first frame shows
-    "Starting game..." rather than black. All callbacks no-op where the
-    overlay is absent (the standalone build embeds its assets and never
-    prefetches). Verified on a throttled connection (3 MB/s): bar visible
+    "Starting game..." rather than black. (Since GitHub issue #2 the
+    overlay lives in `resources/boot-overlay.js`, is also inlined into the
+    standalone build, and stays up until the game's own loading phase has
+    finished, not just until the first frame.) Verified on a throttled connection (3 MB/s): bar visible
     with live counts at t+4s, removed at first frame; on localhost the
     label sweeps continuously 0→693 in ~2.2s and the whole boot stays
     ~7.5s with zero page errors. Follow-up: the prefetch chain was

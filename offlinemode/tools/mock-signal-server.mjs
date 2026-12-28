@@ -15,9 +15,8 @@
 //     {t:'msg', room, from, to, payload}         relayed message
 //
 // Usage: node tools/mock-signal-server.mjs [port]   (default 9022)
-import {createRequire} from 'module';
-const require = createRequire('/Users/chon/code/mindustry-web/package.json');
-const {WebSocketServer} = require('ws');
+import {requireTool} from './browser.mjs';
+const {WebSocketServer} = requireTool('ws');
 
 const port = Number(process.argv[2] || 9022);
 const wss = new WebSocketServer({port});

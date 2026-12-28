@@ -277,9 +277,32 @@ public final class WebAssets{
         void call(ArrayBuffer buffer);
     }
 
+    /** fetch() with retries. A failed prefetch leaves the file missing for the whole
+     *  session (the game reads assets synchronously from memory), and hosts throttle
+     *  bursts of parallel requests: GitHub issue #2's log shows three files lost to
+     *  HTTP 503 during the 24-worker prefetch. Network errors, 408, 429 and 5xx are
+     *  retried with backoff (about 0.5s, 1s, 2s, 4s); other statuses fail at once.
+     *  Intermediate failures log as warnings, only the final one as an error. */
     @JSBody(params = {"url", "cb"}, script =
-        "fetch(url).then(function(r){ if(!r.ok) throw new Error(r.status + ' ' + url); return r.arrayBuffer(); })" +
-        ".then(function(b){ cb(b); }).catch(function(e){ console.error('[assets] ' + e); cb(null); });")
+        "var max = 5, attempt = 0;" +
+        "function go(){" +
+        "  attempt++;" +
+        "  fetch(url).then(function(r){" +
+        "    if(!r.ok){ var e = new Error(r.status + ' ' + url);" +
+        "      e.retryable = r.status >= 500 || r.status === 429 || r.status === 408; throw e; }" +
+        "    return r.arrayBuffer();" +
+        "  }).then(function(b){ cb(b); }).catch(function(e){" +
+        "    var retryable = e && e.retryable !== undefined ? e.retryable : true;" +
+        "    if(retryable && attempt < max){" +
+        "      console.warn('[assets] ' + e + ' (attempt ' + attempt + '/' + max + ', retrying)');" +
+        "      setTimeout(go, 500 * Math.pow(2, attempt - 1) + Math.random() * 250);" +
+        "    }else{" +
+        "      console.error('[assets] ' + e + (attempt > 1 ? ' (gave up after ' + attempt + ' attempts)' : ''));" +
+        "      cb(null);" +
+        "    }" +
+        "  });" +
+        "}" +
+        "go();")
     static native void fetchArrayBuffer(String url, ArrayBufferCallback cb);
 
     // ---- boot overlay reporting (index.html; no-op where absent) ----

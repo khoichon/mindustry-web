@@ -8,16 +8,14 @@
 // Usage:
 //   node tools/boot-test.mjs [--wait 15000] [--expect SUBSTRING] [--screenshot out.png] [--url path]
 //
-// puppeteer-core is borrowed from the CheerpJ reference checkout rather than
-// installed here, to keep this project dependency-free.
-import {createRequire} from 'module';
+// puppeteer-core is not a project dependency; see browser.mjs.
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
+import {requireTool, chromePath} from './browser.mjs';
 
-const require = createRequire('/Users/chon/code/mindustry-web/package.json');
-const puppeteer = require('puppeteer-core');
+const puppeteer = requireTool('puppeteer-core');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, '../backend-teavm/build/web');
@@ -77,7 +75,7 @@ let pageErrors = 0;
 
 const browser = await puppeteer.launch({
     headless: true,
-    executablePath: process.env.HOME + '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: chromePath,
     args: [
         '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
         '--autoplay-policy=no-user-gesture-required',
