@@ -6,14 +6,13 @@
 //  4. localStorage 'mindustryweb.nocache=1' (written by the Settings ->
 //     Developer options toggle) must make the next boot fetch everything
 //     over the network (what the ?nocache URL flag does).
-import {createRequire} from 'module';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
+import {requireTool, chromePath} from './browser.mjs';
 
-const require = createRequire('/Users/chon/code/mindustry-web/package.json');
-const puppeteer = require('puppeteer-core');
+const puppeteer = requireTool('puppeteer-core');
 
 // the offlinemode/ folder, resolved from this script's location
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -33,7 +32,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const port = server.address().port;
 
 const browser = await puppeteer.launch({
-    headless:true, executablePath: process.env.HOME+'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    headless:true, executablePath: chromePath,
     args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required','--no-sandbox','--disable-dev-shm-usage']
 });
 let failures = 0;

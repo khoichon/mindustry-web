@@ -17,15 +17,14 @@
 //   node tools/fileio-test.mjs [--file some.msav] [--export x,y] [--screenshot out.png]
 //   (default --file is maps/default/fortress.msav; --export 838,333 for the
 //    standard 1280x800 layout after import)
-import {createRequire} from 'module';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import {fileURLToPath} from 'url';
+import {requireTool, chromePath} from './browser.mjs';
 
-const require = createRequire('/Users/chon/code/mindustry-web/package.json');
-const puppeteer = require('puppeteer-core');
+const puppeteer = requireTool('puppeteer-core');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, '../backend-teavm/build/web');
@@ -64,7 +63,7 @@ let pageErrors = 0;
 
 const browser = await puppeteer.launch({
     headless: !args.includes('--headed'),
-    executablePath: process.env.HOME + '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: chromePath,
     args: [
         '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
         '--autoplay-policy=no-user-gesture-required',
