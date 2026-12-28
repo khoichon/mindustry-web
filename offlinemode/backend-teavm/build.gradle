@@ -117,6 +117,17 @@ tasks.register('rewriteTeavmIncompatible') {
         }
         logger.lifecycle("rewriteTeavmIncompatible: rewrote isAnonymousClass in {} file(s)", files)
 
+        // ClassLoader.registerAsParallelCapable() is absent from TeaVM's
+        // classlib (ModClassLoader's static init calls it since v160). It only
+        // tunes class-loading locks, meaningless on TeaVM's single thread, and
+        // upstream already treats it as optional (try/catch for Android).
+        def pParallel = ~/(?m)^[ \t]*registerAsParallelCapable\(\);[ \t]*\r?\n/
+        fileTree(mindustryFiltered).matching { include '**/*.java' }.each { f ->
+            def s = f.text
+            def out = pParallel.matcher(s).replaceAll('')
+            if(out != s){ f.text = out; logger.lifecycle("rewriteTeavmIncompatible: removed registerAsParallelCapable() in {}", f.name) }
+        }
+
         // NOTE: this task edits staged files in place. If edits land while
         // compileJava considers its inputs unchanged, Gradle can skip the
         // recompile -- force with :compileJava --rerun-tasks when iterating
@@ -202,10 +213,10 @@ tasks.register('assembleWeb', Copy) {
 //
 // Source: the prebuilt desktop jar from the CheerpJ reference checkout,
 // which contains the packed sprite atlas (sprites.aatls + page PNGs) built
-// by Mindustry's own :tools:pack from core/assets-raw. NOTE: jar was built
-// 2026-07-19 (v8 build 159.7) while the reference source tree moves -- if
-// new sprites are referenced by newer code they render as the error texture
-// until this jar is rebuilt or the pack task is run directly.
+// by Mindustry's own :tools:pack from core/assets-raw. NOTE: use the jar of
+// the release the mindustry submodule is pinned to (v160.8; CI downloads it).
+// Sprites that newer code references but an older jar lacks render as the
+// error texture.
 // Monorepo layout first (mindustry-web root), then this machine's reference.
 def mindustryJar = providers.gradleProperty('mindustryJar')
     .orElse(['../../mindustry.jar', '/Users/chon/code/mindustry-web/mindustry.jar'].find { file(it).exists() } ?: '../../mindustry.jar')

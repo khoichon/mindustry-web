@@ -14,7 +14,9 @@ permissions:
 env:
   MINDUSTRY_REPO: khoichon/mindustry-web
   MINDUSTRY_BRANCH: main
-  MINDUSTRY_JAR_URL: https://github.com/Anuken/Mindustry/releases/download/v159.7/Mindustry.jar
+  # Asset source. Must match the mindustry submodule's release, and
+  # DEFAULT_JAR_URL in offlinemode-build.yml.
+  MINDUSTRY_JAR_URL: https://github.com/Anuken/Mindustry/releases/download/v160.8/Mindustry.jar
 
 jobs:
   deploy:

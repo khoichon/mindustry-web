@@ -18,7 +18,7 @@ step taken (with the reasoning behind it), current state, and what's next.
 | `./arc/` | `https://github.com/khoichon/Arc` | Arc engine fork, TeaVM patches committed on branch `teavm-backend` |
 | `../mindustry/` (= `../../mindustry` relative to `backend-teavm/`) | `https://github.com/khoichon/Mindustry` | Mindustry fork — pristine v8-era source (commit `f92db08`, 2026-08-27), kept clean locally |
 | `~/code/mindustry-web/` | `https://github.com/khoichon/mindustry-web` | The CheerpJ-based online reference build. Its `shim/` (natives-gl.js, natives-freetype.js + opentype.min.js, natives-audio.js, …) is prior art for browser glue; `opentype.min.js` and the freetype conventions were reused here |
-| `/Users/chon/code/mindustry-web/mindustry.jar` | — | Prebuilt desktop jar (v8 build 159.7, 2026-07-19) — the **asset source** (packed sprite atlas, bundles, sounds, maps). ~5 weeks older than the source tree: new sprites referenced by newer code render as the error texture until the jar is rebuilt |
+| `/Users/chon/code/mindustry-web/mindustry.jar` | — | Prebuilt desktop jar (v160.8, same release as the mindustry submodule) — the **asset source** (packed sprite atlas, bundles, sounds, maps). An older jar than the source tree makes newer sprites render as the error texture |
 
 ### Where changes go (the upstreaming model)
 

@@ -249,6 +249,6 @@ other in both directions; separate sourceSets cannot express that):
   language-only default locale crashes TeaVM's
   Currency lookup ("Currency not found: CYP") — Vars.java's replacement
   always gives the Java default locale a country (README §5 item 14).
-- Not yet exercised in a live browser: campaign sector launch (the
-  buildType fix is expected to clear its `Error reading region "map"`),
-  in-game save slots via the pause menu, audio playback end-to-end.
+- Checked by hand in a browser (no tool covers it): campaign launch, save,
+  reload and resume on Ground Zero and Fungal Pass. Not yet exercised:
+  audio playback end-to-end.
