@@ -116,6 +116,8 @@ public class PhysicsProcess implements AsyncProcess{
     public void reset(){
         if(physics != null){
             refs.clear();
+            //web: upstream leaves queued bodies behind, which then collide in the next world without a ref
+            pendingAdds.clear();
             physics = null;
         }
     }

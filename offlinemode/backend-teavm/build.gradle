@@ -213,10 +213,10 @@ tasks.register('assembleWeb', Copy) {
 //
 // Source: the prebuilt desktop jar from the CheerpJ reference checkout,
 // which contains the packed sprite atlas (sprites.aatls + page PNGs) built
-// by Mindustry's own :tools:pack from core/assets-raw. NOTE: jar was built
-// 2026-07-19 (v8 build 159.7) while the reference source tree moves -- if
-// new sprites are referenced by newer code they render as the error texture
-// until this jar is rebuilt or the pack task is run directly.
+// by Mindustry's own :tools:pack from core/assets-raw. NOTE: use the jar of
+// the release the mindustry submodule is pinned to (v160.8; CI downloads it).
+// Sprites that newer code references but an older jar lacks render as the
+// error texture.
 // Monorepo layout first (mindustry-web root), then this machine's reference.
 def mindustryJar = providers.gradleProperty('mindustryJar')
     .orElse(['../../mindustry.jar', '/Users/chon/code/mindustry-web/mindustry.jar'].find { file(it).exists() } ?: '../../mindustry.jar')

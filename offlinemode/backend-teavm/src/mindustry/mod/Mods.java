@@ -1220,7 +1220,8 @@ public class Mods implements Loadable{
             if(skipModLoading()){
                 boolean wasEnabled = Core.settings.getBool("mod-" + baseName + "-enabled", true);
                 Core.settings.put("mod-" + baseName + "-enabled", false);
-                Core.settings.put("mod-" + baseName + "-failed", wasEnabled);
+                //web: keep an earlier marker, or a second failed startup would drop the mod from the restore list
+                if(wasEnabled) Core.settings.put("mod-" + baseName + "-failed", true);
             }
 
             if(!headless && Core.settings.getBool("mod-" + baseName + "-enabled", true)){
