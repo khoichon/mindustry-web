@@ -18,7 +18,7 @@ public class TeavmApplication implements Application {
     private final TeavmInput input;
     private final TeavmGL20 gl20;
     private boolean running;
-    /** Whether the page's boot progress overlay is still up (hidden after the first rendered frame). */
+    /** True until the first frame has rendered successfully. */
     private boolean firstFrame = true;
     private int lastWidth = -1, lastHeight = -1;
     private long lastFrameErrorId;
@@ -287,7 +287,7 @@ public class TeavmApplication implements Application {
     static native void bootDiagBooted();
 
     /** Game-content loading progress (0..1) for the page's boot overlay; no-op on pages without one
-     *  (the standalone build). Called by ClientLauncher every loading frame. */
+     *  (see boot-overlay.js). Called by ClientLauncher every loading frame. */
     public static void loadingProgress(float progress, String step){
         int pct = Math.max(0, Math.min(100, Math.round(progress * 100f)));
         if(step == null) step = "";

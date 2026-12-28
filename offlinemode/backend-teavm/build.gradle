@@ -351,6 +351,13 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
             w << '''
 </script>
 <script>
+'''
+            // loading overlay next, so it is up while the browser parses the
+            // rest of this very large file
+            w << new File(dir, 'boot-overlay.js').getText('UTF-8').replace('</script', '<\\/script').replace('<!--', '<\\!--')
+            w << '''
+</script>
+<script>
 function __msResize() {
     var c = document.getElementById('mindustry-canvas');
     var dpr = window.devicePixelRatio || 1;
