@@ -18,8 +18,8 @@ public class TeavmApplication implements Application {
     private final TeavmInput input;
     private final TeavmGL20 gl20;
     private boolean running;
-    /** Whether the page's boot progress overlay is still up (hidden after the first rendered frame). */
-    private boolean bootOverlayUp = true;
+    /** True until the first frame has rendered successfully. */
+    private boolean firstFrame = true;
     private int lastWidth = -1, lastHeight = -1;
     private long lastFrameErrorId;
     private long lastFrameErrorFrame = Long.MIN_VALUE;
@@ -108,12 +108,17 @@ public class TeavmApplication implements Application {
                         if (!running) return;
                         try{
                             frame(timestamp);
-                            // First frame succeeded: the game is visibly
-                            // rendering, so the page's boot progress overlay
-                            // (see index.html / WebAssets) can go away.
-                            if(bootOverlayUp){
-                                bootOverlayUp = false;
-                                bootOverlayDone();
+                            // First frame succeeded: the game loop is running.
+                            // The boot overlay stays up through the game's own
+                            // loading phase (ClientLauncher drives it via
+                            // loadingProgress/loadingDone): on slow devices that
+                            // phase takes minutes, and with LoadRenderer disabled
+                            // the canvas would be a blank gray screen meanwhile
+                            // (GitHub issue #2).
+                            if(firstFrame){
+                                firstFrame = false;
+                                bootDiagBooted();
+                                loadingProgress(0f, "");
                             }
                         }catch(Throwable t){
                             // A throw out of frame() would otherwise kill the RAF
@@ -277,11 +282,30 @@ public class TeavmApplication implements Application {
     @JSBody(params = "m", script = "console.error('[teavm-boot] ' + m);")
     public static native void bootError(String m);
 
-    /** Hides the page's boot progress overlay (no-op on pages without one, i.e. the standalone build)
-     *  and tells ms-diagnostics.js that boot finished, which stops its load watchdog. */
-    @JSBody(script = "try{window.__msBootDone && window.__msBootDone();}catch(e){}"
-        + "try{window.__msDiagBooted && window.__msDiagBooted();}catch(e){}")
-    static native void bootOverlayDone();
+    /** Tells ms-diagnostics.js the game loop is running (stops its stuck-boot watchdog). */
+    @JSBody(script = "try{window.__msDiagBooted && window.__msDiagBooted();}catch(e){}")
+    static native void bootDiagBooted();
+
+    /** Game-content loading progress (0..1) for the page's boot overlay; no-op on pages without one
+     *  (see boot-overlay.js). Called by ClientLauncher every loading frame. */
+    public static void loadingProgress(float progress, String step){
+        int pct = Math.max(0, Math.min(100, Math.round(progress * 100f)));
+        if(step == null) step = "";
+        if(pct != lastLoadingPct || !step.equals(lastLoadingStep)){
+            lastLoadingPct = pct;
+            lastLoadingStep = step;
+            bootLoading(pct, step);
+        }
+    }
+    private static int lastLoadingPct = -1;
+    private static String lastLoadingStep = null;
+
+    @JSBody(params = {"pct", "step"}, script = "try{window.__msBootLoading && window.__msBootLoading(pct, step);}catch(e){}")
+    static native void bootLoading(int pct, String step);
+
+    /** Hides the page's boot overlay once the game has finished loading (ClientLauncher.finishLaunch). */
+    @JSBody(script = "try{window.__msBootDone && window.__msBootDone();}catch(e){}")
+    public static native void loadingDone();
 
     @JSBody(script = "return globalThis.__arcLocalClipboard || '';")
     private static native String localClipboard();

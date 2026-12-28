@@ -12,16 +12,17 @@
 //
 // Exits 1 on any failure. Coordinates are calibrated for 1280x800
 // (see build/shots/net-cal-*.png for the calibration trail).
-import {createRequire} from 'module';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import {fileURLToPath} from 'url';
 import {spawn} from 'child_process';
+import {requireTool, chromePath} from './browser.mjs';
 
-const require = createRequire('/Users/chon/code/mindustry-web/package.json');
-const puppeteer = require('puppeteer-core');
+const puppeteer = requireTool('puppeteer-core');
 
-const repo = '/Users/chon/code/mindustry-weboffline/teavmbackend-cc';
+// the offlinemode/ folder, resolved from this script's location
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const webDir = path.join(repo, 'backend-teavm/build/web');
 const shots = path.join(repo, 'build/shots');
 fs.mkdirSync(shots, {recursive: true});
@@ -73,12 +74,12 @@ const browserArgs = ['--no-sandbox','--disable-dev-shm-usage','--disable-feature
 // instances also mirror real usage (two machines) faithfully.
 const browserA = await puppeteer.launch({
     headless: true,
-    executablePath: process.env.HOME+'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: chromePath,
     args: browserArgs
 });
 const browserB = await puppeteer.launch({
     headless: true,
-    executablePath: process.env.HOME+'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: chromePath,
     args: browserArgs
 });
 

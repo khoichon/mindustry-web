@@ -56,7 +56,7 @@ def mindustryFiltered = layout.buildDirectory.dir('mindustry-filtered')
 tasks.register('filterMindustrySources', Sync) {
     from(mindustrySrc) {
         exclude 'mindustry/core/Platform.java'      // replaced: src/mindustry/core/Platform.java (WebRtcNetProvider, no jar mods)
-        exclude 'mindustry/ClientLauncher.java'     // replaced: src/mindustry/ClientLauncher.java (no Runtime.maxMemory)
+        exclude 'mindustry/ClientLauncher.java'     // replaced: src/mindustry/ClientLauncher.java (no Runtime.maxMemory; LoadRenderer off, loading progress drives the page's boot overlay)
         exclude 'mindustry/async/AsyncCore.java'    // replaced: src/mindustry/async/AsyncCore.java (inline, no thread pool)
         exclude 'mindustry/async/PhysicsProcess.java' // replaced: src/mindustry/async/PhysicsProcess.java
         exclude 'mindustry/mod/Scripts.java'        // replaced: src/mindustry/mod/Scripts.java (no Rhino)
@@ -348,6 +348,13 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 '''
             // on-page diagnostics first, so boot failures are captured too
             w << new File(dir, 'ms-diagnostics.js').getText('UTF-8').replace('</script', '<\\/script').replace('<!--', '<\\!--')
+            w << '''
+</script>
+<script>
+'''
+            // loading overlay next, so it is up while the browser parses the
+            // rest of this very large file
+            w << new File(dir, 'boot-overlay.js').getText('UTF-8').replace('</script', '<\\/script').replace('<!--', '<\\!--')
             w << '''
 </script>
 <script>

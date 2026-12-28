@@ -17,15 +17,14 @@
 //   node tools/fileio-test.mjs [--file some.msav] [--export x,y] [--screenshot out.png]
 //   (default --file is maps/default/fortress.msav; --export 838,333 for the
 //    standard 1280x800 layout after import)
-import {createRequire} from 'module';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import {fileURLToPath} from 'url';
+import {requireTool, chromePath} from './browser.mjs';
 
-const require = createRequire('/Users/chon/code/mindustry-web/package.json');
-const puppeteer = require('puppeteer-core');
+const puppeteer = requireTool('puppeteer-core');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, '../backend-teavm/build/web');
@@ -64,7 +63,7 @@ let pageErrors = 0;
 
 const browser = await puppeteer.launch({
     headless: !args.includes('--headed'),
-    executablePath: process.env.HOME + '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: chromePath,
     args: [
         '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
         '--autoplay-policy=no-user-gesture-required',
@@ -97,6 +96,12 @@ if(!lines.some(l => l.includes('Total time to load'))){
     console.error('[fileio-test] FAIL: game never reached the menu');
     process.exit(1);
 }
+
+// "Total time to load" is logged before the menu takes clicks. Wait for the
+// overlay to go, then for the menu to settle, or the first click gets lost on
+// a busy machine.
+await page.waitForFunction(() => !document.getElementById('ms-boot'), {timeout: 30000});
+await new Promise(r => setTimeout(r, 3000));
 
 const click = async(x, y, settle) => {
     await page.mouse.click(x, y);
@@ -223,13 +228,10 @@ if(args.includes('--boot-save')){
     await input.uploadFile(pickedFile);
     await new Promise(r => setTimeout(r, 5000));
     await page.screenshot({path: 'build/shots/bootsave-imported.png'});
-    // click the imported slot (first row) then the Play button
-    await page.mouse.click(400, 250);
-    await new Promise(r => setTimeout(r, 1500));
-    await page.screenshot({path: 'build/shots/bootsave-selected.png'});
-    await page.mouse.click(742, 676); // Play (dialog bottom right)
-    console.log('[fileio-test] clicked play on imported slot; watching load...');
-    const spam = Date.now() + 25000;
+    // Clicking the slot card loads it straight away.
+    await page.mouse.click(500, 440);
+    console.log('[fileio-test] clicked the imported slot; watching load...');
+    const spam = Date.now() + 12000;
     const counts = {};
     while(Date.now() < spam){
         await new Promise(r => setTimeout(r, 1000));
@@ -241,8 +243,22 @@ if(args.includes('--boot-save')){
     console.log('[fileio-test] load-in error counts:', JSON.stringify(counts));
     const meshSpam = lines.filter(l => l.includes('$mesh9')).length;
     console.log('[fileio-test] $mesh9 spam lines:', meshSpam);
-    await page.screenshot({path: 'build/shots/bootsave-world.png'});
-    process.exit(0);
+    const shot = await page.screenshot({path: 'build/shots/bootsave-world.png', encoding: 'base64'});
+    // The Load Game dialog draws an accent-colored rule under its title. If it
+    // is still there, the click missed or the save never opened.
+    const rule = await page.evaluate(async data => {
+        const img = new Image();
+        img.src = 'data:image/png;base64,' + data;
+        await img.decode();
+        const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+        c.drawImage(img, 0, 0);
+        return [...c.getImageData(100, 31, 1, 1).data];
+    }, shot);
+    const inWorld = !(rule[0] > 230 && rule[1] > 180 && rule[1] < 235 && rule[2] < 160);
+    console.log(`[fileio-test] ${inWorld ? 'PASS: save opened' : 'FAIL: still on the Load Game dialog'} (pixel ${rule})`);
+    const ok = inWorld && Object.keys(counts).length === 0;
+    await browser.close(); server.close();
+    process.exit(ok ? 0 : 1);
 }
 
 if(args.includes('--export-roundtrip')){
