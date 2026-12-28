@@ -236,10 +236,12 @@ other in both directions; separate sourceSets cannot express that):
   everyone. `LoadRenderer` is disabled in the
   ClientLauncher replacement (its draw() crashed per-frame on real GPUs and
   stalled boot — README §5 item 13); the boot loading animation is a DOM
-  progress bar in index.html instead (driven by WebAssets prefetch counts —
+  progress bar instead (driven by WebAssets prefetch counts —
   a 24-worker concurrent pool, one-at-a-time fetching measured ~2 files/s on
   GitHub Pages — with an IndexedDB asset cache so repeat visits hydrate
-  without network; hidden on first rendered frame, README §5 item 15; the
+  without network; the overlay lives in `resources/boot-overlay.js`, is
+  inlined into the standalone build too, and hides once ClientLauncher
+  finishes loading, README §5 item 15; the
   manifest carries a `# build` stamp and the page banners "newer build
   available" when a no-cache refetch hashes differently — Settings ->
   Developer options has a "Disable asset cache (web)" checkbox that
