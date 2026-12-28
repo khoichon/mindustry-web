@@ -1,7 +1,11 @@
 package arc.backend.teavm;
 
 import org.teavm.extension.Autoregistered;
+import org.teavm.extension.introspect.*;
 import org.teavm.extension.spi.reflection.SimpleReflectionPolicy;
+
+import java.util.*;
+import java.util.function.*;
 
 /**
  * Compile-time TeaVM extension, NOT part of the emitted game code (nothing
@@ -90,5 +94,60 @@ public class TeavmReflectionPolicy extends SimpleReflectionPolicy{
                 .reflectableFields(f -> INSTANCE.test(f) && !TRANSIENT.test(f))
                 .reflectableMethods(m -> m.name().equals("<init>"));
         }
+
+        if(ModReflection.scriptNames.length > 0) keepForScripts();
+    }
+
+    /**
+     * Mods with scripts: Rhino finds everything by reflection. Keeping the whole
+     * game would be far too much, so keep the members whose names the scripts
+     * mention, counting "x.size" as a mention of getSize(), isSize() and setSize().
+     */
+    private void keepForScripts(){
+        Set<String> names = Set.of(ModReflection.scriptNames);
+        Predicate<IntrospectMember> mentioned = m -> {
+            // arc.util.Reflect is how scripts reach private members
+            if(!PUBLIC.test(m) && !PROTECTED.test(m) && !names.contains("Reflect")) return false;
+            // A type TeaVM doesn't have in the signature would break the output.
+            if(m instanceof IntrospectMethod method && method.parameters().stream().anyMatch(p -> !exists(p.type()))) return false;
+            String name = m.name();
+            if(names.contains(name)) return true;
+            int prefix = name.startsWith("get") || name.startsWith("set") ? 3 : name.startsWith("is") ? 2 : 0;
+            return prefix > 0 && name.length() > prefix
+                && names.contains(Character.toLowerCase(name.charAt(prefix)) + name.substring(prefix + 1));
+        };
+        for(String name : new String[]{"arc", "mindustry", "java.lang", "java.util", "java.io", "java.net"}){
+            selectPackage(name, true).reflectableMethods(mentioned::test).reflectableFields(mentioned::test);
+        }
+        // constructors of the classes themselves
+        selectClasses(c -> names.contains(c.name().substring(Math.max(c.name().lastIndexOf('.'), c.name().lastIndexOf('$')) + 1)))
+            .reflectableMethods(m -> m.name().equals("<init>"));
+        selectPackage("scripts.adapters").reflectableMembers(m -> true);
+        // functions passed where Java expects an interface
+        selectClasses(c -> c.isInterface() && (c.name().startsWith("arc.") || c.name().startsWith("mindustry.") || c.name().equals("java.lang.Runnable")
+            || c.name().equals("java.util.Comparator")) && !c.name().startsWith("mindustry.gen.")).proxyable();
+
+        // Rhino's reflection on itself
+        selectClass("rhino.Scriptable").proxyable();
+        selectPackage("rhino", true).reflectableMethods(m -> m.name().equals("<init>") || m.name().equals("init") || m.name().startsWith("js")
+            || m.name().matches("getExternalArrayLength|[gs]etStack\\w*|[gs]etPrepareStackTrace|doubleValue"));
+    }
+
+    private boolean exists(IntrospectClass<?> type){
+        while(type != null && type.isArray()) type = type.componentType();
+        return type != null && (type.isPrimitive() || environment().findClass(type.name()) != null);
+    }
+
+    // TeaVM asks about classes it could not find, too, as null, and the
+    // predicates of SimpleReflectionPolicy don't expect that.
+
+    @Override
+    public Collection<IntrospectMember> classAccessibleMembers(IntrospectClass<?> type){
+        return type == null || type.name().endsWith("$$_nativeData") ? List.of() : super.classAccessibleMembers(type);
+    }
+
+    @Override
+    public boolean isClassFoundByName(IntrospectClass<?> type){
+        return type != null && super.isClassFoundByName(type);
     }
 }

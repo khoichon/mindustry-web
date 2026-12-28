@@ -1,0 +1,356 @@
+// Mod builds with JavaScript mods: adds Rhino, the script engine Mindustry uses.
+//
+// Rhino comes from the desktop game's jar, so it is the exact version the game
+// ships. It relies on two things the web build doesn't have: looking up any class
+// or member by name, and creating classes while running. But a mod build knows
+// the scripts, so both are prepared here:
+//   names     every word in the scripts; TeavmReflectionPolicy keeps the
+//             members with these names
+//   ScriptTable, the classes with these names, and a subclass for each class
+//             that a script extends with extend() or JavaAdapter
+// WebBridge (scripts/rhino) connects Rhino to them at runtime.
+//
+// Applied from mods.gradle. Without script mods none of this is used and
+// scripts/none provides a Scripts class that only logs a warning.
+buildscript {
+    repositories { mavenCentral() }
+    dependencies { classpath 'org.ow2.asm:asm:9.7.1' }
+}
+
+import java.util.zip.*
+import org.objectweb.asm.*
+
+def JS_COMPAT = 'arc/backend/teavm/js/'
+def BRIDGE = 'rhino/WebBridge'
+def rhinoTypes = [
+    'java/util/concurrent/locks/StampedLock': JS_COMPAT + 'StampedLock',
+    'java/text/Normalizer'                  : JS_COMPAT + 'Normalizer',
+    'java/text/Normalizer$Form'             : JS_COMPAT + 'Normalizer$Form',
+    'java/text/Collator'                    : JS_COMPAT + 'Collator'
+]
+def rhinoMethods = [
+    'java/lang/Class.forName(Ljava/lang/String;)Ljava/lang/Class;'        : BRIDGE,
+    'java/lang/ClassLoader.loadClass(Ljava/lang/String;)Ljava/lang/Class;': BRIDGE,
+    'java/lang/Class.newInstance()Ljava/lang/Object;'                     : 'arc/backend/teavm/ClassCompat',
+    'java/util/ResourceBundle.getBundle(Ljava/lang/String;Ljava/util/Locale;)Ljava/util/ResourceBundle;': BRIDGE,
+    'rhino/VMBridge.getThreadContextHelper()Ljava/lang/Object;'           : BRIDGE,
+    'rhino/VMBridge.getInterfaceProxyHelper(Lrhino/ContextFactory;[Ljava/lang/Class;)Ljava/lang/Object;': BRIDGE,
+    'rhino/VMBridge.newInterfaceProxy(Ljava/lang/Object;Lrhino/ContextFactory;Lrhino/InterfaceAdapter;Ljava/lang/Object;Lrhino/Scriptable;)Ljava/lang/Object;': BRIDGE,
+    'rhino/JavaAdapter.getAdapterClass(Lrhino/Scriptable;Ljava/lang/Class;[Ljava/lang/Class;Lrhino/Scriptable;)Ljava/lang/Class;': BRIDGE
+]
+
+// path inside the mod -> source, for every script of every mod
+def scripts = [:]
+modFiles.findAll { it.isFile() }.each { mod ->
+    new ZipFile(mod).withCloseable { zip ->
+        zip.entries().findAll { !it.directory && it.name ==~ /([^\/]+\/)?scripts\/.*\.js/ }.each { scripts["${mod.name}/${it.name}"] = zip.getInputStream(it).getText('UTF-8') }
+    }
+}
+def hasScripts = !scripts.isEmpty()
+def words = { String source -> source.findAll(/[A-Za-z_$][\w$]*/) as Set }
+def scriptWords = [] as Set
+scripts.values().each { scriptWords.addAll(words(it)) }
+
+def writeStub = { File file ->
+    def w = new ClassWriter(0)
+    w.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, 'arc/backend/teavm/js/ScriptTable', null, 'java/lang/Object', null)
+    [names: '()[Ljava/lang/String;', classes: '()[Ljava/lang/Class;', messages: '()[Ljava/lang/String;', adapterBases: '()[Ljava/lang/Class;', adapters: '()[Ljava/lang/Class;'].each { name, desc ->
+        w.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_NATIVE, name, desc, null, null).visitEnd()
+    }
+    w.visitEnd()
+    file.parentFile.mkdirs()
+    file.bytes = w.toByteArray()
+}
+
+/** Called by prepareMods, before compilation. Returns the names reflection must keep. */
+ext.prepareRhino = { File root ->
+    if (!hasScripts) return [] as Set
+    def keep = [] as Set
+    new ZipFile(file(mindustryJar.get())).withCloseable { zip ->
+        keep.addAll(words(zip.getInputStream(zip.getEntry('scripts/base.js')).getText('UTF-8')))
+        zip.entries().each { entry ->
+            if (!entry.name.startsWith('rhino/') || entry.directory) return
+            def bytes = zip.getInputStream(entry).bytes
+            def original = new File(root, 'rhino/' + entry.name)
+            original.parentFile.mkdirs()
+            original.bytes = bytes
+            if (!entry.name.endsWith('.class')) return
+            def target = new File(root, 'classes/' + entry.name)
+            target.parentFile.mkdirs()
+            def methods = rhinoMethods
+            if (entry.name == 'rhino/JavaMembers.class') {
+                methods += ['java/lang/Class.getConstructors()[Ljava/lang/reflect/Constructor;'        : BRIDGE,
+                            'java/lang/Class.getDeclaredConstructors()[Ljava/lang/reflect/Constructor;': BRIDGE]
+            }
+            if (entry.name == 'rhino/JavaAdapter.class') {
+                // the entry point for "new JavaAdapter(...)"
+                bytes = renameCall(bytes, 'execIdCall', 'js_createAdapter', BRIDGE, 'createAdapter')
+            }
+            if (entry.name == 'rhino/MemberBox.class') {
+                methods += ['java/lang/reflect/Method.invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;': BRIDGE]
+            }
+            target.bytes = adaptClass(bytes, rhinoTypes, methods)
+        }
+    }
+    writeStub(new File(root, 'stubs/arc/backend/teavm/js/ScriptTable.class'))
+    logger.lifecycle("prepareMods: {} script(s), so Rhino is included", scripts.size())
+    return keep + scriptWords
+}
+
+ext.renameCall = { byte[] input, String inMethod, String call, String newOwner, String newName ->
+    def out = new ClassWriter(0)
+    new ClassReader(input).accept(new ClassVisitor(Opcodes.ASM9, out) {
+        @Override
+        MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+            def next = super.visitMethod(access, name, desc, sig, ex)
+            if (name != inMethod) return next
+            return new MethodVisitor(Opcodes.ASM9, next) {
+                @Override
+                void visitMethodInsn(int op, String owner, String mname, String mdesc, boolean itf) {
+                    if (mname == call) super.visitMethodInsn(op, newOwner, newName, mdesc, itf)
+                    else super.visitMethodInsn(op, owner, mname, mdesc, itf)
+                }
+            }
+        }
+    }, 0)
+    return out.toByteArray()
+}
+
+def scriptsDir = layout.buildDirectory.dir('mod-scripts')
+
+// Runs after compilation, because it reads the web build's own classes: some
+// signatures differ from the desktop game's.
+tasks.register('prepareScripts') {
+    dependsOn 'compileJava', 'prepareMods'
+    onlyIf { hasScripts }
+    inputs.dir(layout.buildDirectory.dir('classes/java/main'))
+    inputs.dir(layout.buildDirectory.dir('mods'))
+    inputs.file('scripts.gradle')
+    outputs.dir(scriptsDir)
+    doLast {
+        def out = scriptsDir.get().asFile
+        delete out
+        def mods = layout.buildDirectory.dir('mods').get().asFile
+        def compiled = [layout.buildDirectory.dir('classes/java/main').get().asFile, new File(mods, 'classes')]
+        def jar = file(mindustryJar.get())
+        def base = new ZipFile(jar).withCloseable { z -> z.getInputStream(z.getEntry('scripts/base.js')).getText('UTF-8') }
+        def names = scriptWords + words(base)
+
+        // 1. classes that the scripts can name
+        def simple = { String c -> c.substring(Math.max(c.lastIndexOf('/'), c.lastIndexOf('$')) + 1) }
+        def known = [] as TreeSet
+        compiled.each { dir -> dir.eachFileRecurse { f -> if (f.name.endsWith('.class')) known << dir.toPath().relativize(f.toPath()).toString().replace(File.separator, '/')[0..-7] } }
+        def table = known.findAll { c -> (c.startsWith('mindustry/game/EventType') || simple(c) in names) && !c.startsWith('rhino/') && !(c ==~ /.*\$\d+.*/) && !c.startsWith('arc/backend/') }
+        // Rhino's own lookups
+        table += ['Context', 'ContextFactory', 'Function', 'ScriptableObject', 'ImporterTopLevel', 'JavaAdapter', 'NativeJavaTopPackage', 'NativeContinuation', 'Interpreter',
+                  'regexp/NativeRegExp', 'regexp/RegExpImpl'].collect { 'rhino/' + it }
+        table += known.findAll { it ==~ /rhino\/typedarrays\/Native\w+/ }
+        // JDK classes, as far as TeaVM has them
+        def classlib = configurations.runtimeClasspath.files.find { it.name.startsWith('teavm-classlib-') }
+        new ZipFile(classlib).withCloseable { z ->
+            z.entries().each { e ->
+                def m = e.name =~ /org\/teavm\/classlib\/(java\/(?:lang|util|io|net)\/)T(\w+)\.class/
+                if (m.matches() && (m[0][2] in names || m[0][2] in ['Boolean', 'Byte', 'Character', 'Class', 'Double', 'Float', 'Integer', 'Long', 'Number', 'Object', 'Short', 'String', 'Date'])) table << m[0][1] + m[0][2]
+            }
+        }
+
+        // 2. the scripts' subclasses, made by Rhino's own generator
+        def urls = ([new File(mods, "rhino")] + compiled + configurations.compileClasspath.files.toList() + [jar]).collect { it.toURI().toURL() } as URL[]
+        def loader = new URLClassLoader(urls, ClassLoader.platformClassLoader)
+        def load = { String c -> Class.forName(c.replace('/', '.'), false, loader) }
+        table = table.findAll { c ->
+            if (c.startsWith('rhino/')) return true
+            try { return java.lang.reflect.Modifier.isPublic(load(c).modifiers) } catch (Throwable ignored) { return false }
+        }
+
+        def extended = [] as Set, abstracts = [] as Set, defined = [] as Set
+        (scripts.values() + base).each { s ->
+            (s =~ /\b(?:extend|JavaAdapter)\s*\(\s*([\w$.]+)/).each { extended << it[1].tokenize('.').last() }
+            (s =~ /\bnew\s+([\w$.]+)\s*\(/).each { abstracts << it[1].tokenize('.').last() }
+            (s =~ /([\w$]+)\s*(?::|=[^=]|\([^()]*\)\s*\{)/).each { defined << it[1] }
+        }
+        def bases = table.findAll { c ->
+            if (!(simple(c) in extended || simple(c) in abstracts)) return false
+            def mods0 = load(c).modifiers
+            if (java.lang.reflect.Modifier.isInterface(mods0) || java.lang.reflect.Modifier.isFinal(mods0)) return false
+            return simple(c) in extended || java.lang.reflect.Modifier.isAbstract(mods0)
+        }.toList()
+        def unknown = extended.findAll { e -> e != 'Base' && !table.any { simple(it) == e } }
+        if (unknown) logger.warn("prepareScripts: no such class for extend(): {}. If it is a variable, use the class name directly.", unknown.join(', '))
+
+        def adapterClass = loader.loadClass('rhino.JavaAdapter'), mapClass = loader.loadClass('rhino.ObjToIntMap')
+        def adapters = []
+        bases.eachWithIndex { c, i ->
+            def type = load(c)
+            def overridable = adapterClass.getDeclaredMethod('getOverridableMethods', Class)
+            overridable.accessible = true
+            def map = mapClass.getConstructor().newInstance()
+            overridable.invoke(null, type)*.name.toSet().intersect(defined).each { map.put(it, 0) }
+            def name = 'scripts/adapters/' + simple(c) + '_' + i
+            def code = adapterClass.getMethod('createAdapterCode', mapClass, String, Class, Class[], String).invoke(null, map, name.replace('/', '.'), type, new Class[0], null)
+            def target = new File(out, name + '.class')
+            target.parentFile.mkdirs()
+            target.bytes = optionalOverrides(code as byte[], name)
+            adapters << name
+        }
+
+        // 3. ScriptTable
+        def messages = new Properties()
+        new File(mods, 'rhino/rhino/resources/Messages.properties').withInputStream { messages.load(it) }
+        def w = new ClassWriter(ClassWriter.COMPUTE_MAXS)
+        w.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, 'arc/backend/teavm/js/ScriptTable', null, 'java/lang/Object', null)
+        def array = { String name, String type, List values ->
+            def m = w.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, name, "()[L${type};".toString(), null, null)
+            m.visitCode()
+            m.visitLdcInsn(values.size())
+            m.visitTypeInsn(Opcodes.ANEWARRAY, type)
+            values.eachWithIndex { v, i ->
+                m.visitInsn(Opcodes.DUP)
+                m.visitLdcInsn(i)
+                m.visitLdcInsn(v)
+                m.visitInsn(Opcodes.AASTORE)
+            }
+            m.visitInsn(Opcodes.ARETURN)
+            m.visitMaxs(0, 0)
+            m.visitEnd()
+        }
+        def literal = { String c -> Type.getObjectType(c) }
+        def rows = table.toList()
+        array('names', 'java/lang/String', rows.collect { it.replace('/', '.') })
+        array('classes', 'java/lang/Class', rows.collect(literal))
+        array('messages', 'java/lang/String', messages.collectMany { k, v -> [k.toString(), v.toString()] })
+        array('adapterBases', 'java/lang/Class', bases.collect(literal))
+        array('adapters', 'java/lang/Class', adapters.collect(literal))
+        w.visitEnd()
+        def target = new File(out, 'arc/backend/teavm/js/ScriptTable.class')
+        target.parentFile.mkdirs()
+        target.bytes = w.toByteArray()
+        loader.close()
+        logger.lifecycle("prepareScripts: {} classes, {} names, extended: {}", rows.size(), names.size(), bases.collect { it.replace('/', '.') } ?: 'none')
+    }
+}
+
+// Rhino generates a subclass per object literal, overriding exactly its functions.
+// Here one subclass serves every extend() of a class, so each override first
+// checks whether this object has the function and otherwise calls the superclass.
+ext.optionalOverrides = { byte[] input, String name ->
+    def supers = [] as Set
+    new ClassReader(input).accept(new ClassVisitor(Opcodes.ASM9) {
+        @Override
+        MethodVisitor visitMethod(int access, String mname, String desc, String sig, String[] ex) {
+            if (mname.startsWith('super$')) supers << mname.substring(6) + desc
+            return null
+        }
+    }, 0)
+    def out = new ClassWriter(ClassWriter.COMPUTE_MAXS)
+    new ClassReader(input).accept(new ClassVisitor(Opcodes.ASM9, out) {
+        @Override
+        void visit(int version, int access, String cname, String sig, String parent, String[] interfaces) {
+            super.visit(version, access, cname, sig, parent, ((interfaces ?: []) as List) + 'rhino/WebBridge$Adapter' as String[])
+        }
+
+        @Override
+        MethodVisitor visitMethod(int access, String mname, String desc, String sig, String[] ex) {
+            def next = super.visitMethod(access, mname, desc, sig, ex)
+            if (!((mname + desc) in supers)) return next
+            return new MethodVisitor(Opcodes.ASM9, next) {
+                @Override
+                void visitCode() {
+                    super.visitCode()
+                    def overridden = new Label()
+                    visitVarInsn(Opcodes.ALOAD, 0)
+                    visitFieldInsn(Opcodes.GETFIELD, name, 'delegee', 'Lrhino/Scriptable;')
+                    visitLdcInsn(mname)
+                    visitMethodInsn(Opcodes.INVOKESTATIC, 'rhino/WebBridge', 'overrides', '(Lrhino/Scriptable;Ljava/lang/String;)Z', false)
+                    visitJumpInsn(Opcodes.IFNE, overridden)
+                    visitVarInsn(Opcodes.ALOAD, 0)
+                    int slot = 1
+                    Type.getArgumentTypes(desc).each { t ->
+                        visitVarInsn(t.getOpcode(Opcodes.ILOAD), slot)
+                        slot += t.size
+                    }
+                    visitMethodInsn(Opcodes.INVOKEVIRTUAL, name, 'super$' + mname, desc, false)
+                    visitInsn(Type.getReturnType(desc).getOpcode(Opcodes.IRETURN))
+                    visitLabel(overridden)
+                }
+            }
+        }
+
+        @Override
+        void visitEnd() {
+            def m = super.visitMethod(Opcodes.ACC_PUBLIC, 'scriptDelegee', '()Lrhino/Scriptable;', null, null)
+            m.visitCode()
+            m.visitVarInsn(Opcodes.ALOAD, 0)
+            m.visitFieldInsn(Opcodes.GETFIELD, name, 'delegee', 'Lrhino/Scriptable;')
+            m.visitInsn(Opcodes.ARETURN)
+            m.visitMaxs(0, 0)
+            m.visitEnd()
+            super.visitEnd()
+        }
+    }, ClassReader.SKIP_FRAMES)
+    return out.toByteArray()
+}
+
+// TeaVM 0.15.0 keeps, for each member that reflection can reach, a set of every
+// type it has compared with that member. With Rhino that is 20,000 members times
+// 10,000 types, more than 8 GB. The sets only save repeated comparisons, whose
+// results are remembered elsewhere (done, knownMethods), so leave them empty.
+ext.slimReflectionAnalysis = { Collection<File> compiler, File target ->
+    def loader = new URLClassLoader(compiler.collect { it.toURI().toURL() } as URL[], (ClassLoader) null)
+    ['InstanceGetConsumer', 'InstanceSetConsumer', 'InstanceCallConsumer'].each { nested ->
+        def name = 'org/teavm/reflection/ReflectionDependencyListener$' + nested
+        int changed = 0
+        def out = new ClassWriter(0)
+        new ClassReader(loader.getResourceAsStream(name + '.class').bytes).accept(new ClassVisitor(Opcodes.ASM9, out) {
+            @Override
+            MethodVisitor visitMethod(int access, String mname, String desc, String sig, String[] ex) {
+                def next = super.visitMethod(access, mname, desc, sig, ex)
+                if (mname != 'consume') return next
+                return new MethodVisitor(Opcodes.ASM9, next) {
+                    boolean types = false
+
+                    @Override
+                    void visitFieldInsn(int op, String owner, String fname, String fdesc) {
+                        if (op == Opcodes.GETFIELD) types = fname == 'knownTypes'
+                        super.visitFieldInsn(op, owner, fname, fdesc)
+                    }
+
+                    @Override
+                    void visitMethodInsn(int op, String owner, String called, String cdesc, boolean itf) {
+                        if (types && owner == 'java/util/Set' && called == 'add') { // knownTypes.add(type) -> true
+                            super.visitInsn(Opcodes.POP2)
+                            super.visitInsn(Opcodes.ICONST_1)
+                            types = false
+                            changed++
+                        } else super.visitMethodInsn(op, owner, called, cdesc, itf)
+                    }
+                }
+            }
+        }, 0)
+        if (changed != 1) throw new GradleException("${name} is not the TeaVM 0.15.0 version; see slimReflectionAnalysis in scripts.gradle")
+        def file = new File(target, name + '.class')
+        file.parentFile.mkdirs()
+        file.bytes = out.toByteArray()
+    }
+    loader.close()
+}
+
+sourceSets.main.java.srcDir(hasScripts ? 'scripts/rhino' : 'scripts/none')
+if (hasScripts) {
+    dependencies.add('compileOnly', files(layout.buildDirectory.dir('mods/stubs')) { builtBy 'prepareMods' })
+    dependencies.add('runtimeOnly', files(scriptsDir) { builtBy 'prepareScripts' })
+    // A separate process, because that is where the compiler's classpath can be changed.
+    teavm.js.outOfProcess = true
+    teavm.js.processMemory = (providers.gradleProperty('compilerMemory').getOrElse('8000')) as int
+    def patched = layout.buildDirectory.dir('teavm-patch')
+    tasks.named('generateJavaScript') {
+        def original = files(daemonClasspath.from.toList())
+        daemonClasspath.setFrom(files(patched) { builtBy 'patchCompiler' }, original)
+        ext.compilerClasspath = original
+    }
+    tasks.register('patchCompiler') {
+        inputs.file('scripts.gradle')
+        outputs.dir(patched)
+        doLast { slimReflectionAnalysis(tasks.named('generateJavaScript').get().compilerClasspath.files, patched.get().asFile) }
+    }
+}

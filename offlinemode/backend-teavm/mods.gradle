@@ -9,6 +9,8 @@
 //   web/      each mod without its classes; the game loads sprites, bundles,
 //             maps and content from there exactly as from an installed mod
 //
+// Mods with scripts also need the script engine: see scripts.gradle.
+//
 // Without -PmodJars the generated sources are empty and nothing else changes.
 buildscript {
     repositories { mavenCentral() }
@@ -20,7 +22,8 @@ import org.objectweb.asm.*
 import org.objectweb.asm.commons.*
 
 ext.modsDir = layout.buildDirectory.dir('mods')
-def modFiles = (providers.gradleProperty('modJars').getOrElse('')).split(',').collect { it.trim() }.findAll { it }.collect { rootProject.file(it) }
+ext.modFiles = (providers.gradleProperty('modJars').getOrElse('')).split(',').collect { it.trim() }.findAll { it }.collect { rootProject.file(it) }
+apply from: 'scripts.gradle'
 // Served over HTTP and listed in a line-based manifest, so keep names plain.
 def assetName = { File f -> f.name.replaceAll(/[^\w.\-]/, '_') }
 modFiles.groupBy(assetName).each { name, same ->
@@ -30,15 +33,19 @@ modFiles.groupBy(assetName).each { name, same ->
 // Types this port replaces because TeaVM lacks them. The game's own fields and
 // methods were retyped the same way, so a mod compiled against the desktop game
 // links only after the same renaming.
-def renamed = [
+ext.renamed = [
     'java/util/concurrent/ExecutorService': 'arc/util/TeavmSimpleExecutor',
     'java/util/concurrent/Future'         : 'arc/util/TeavmFuture'
 ]
 // Class methods TeaVM lacks or gets wrong -> static methods with the same name in ClassCompat.
-def compatOwner = 'arc/backend/teavm/ClassCompat'
-def compatMethods = ['java/lang/Class.isAnonymousClass()Z', 'java/lang/Class.getDeclaredClasses()[Ljava/lang/Class;'] as Set
+def compatMethods = [
+    'java/lang/Class.isAnonymousClass()Z'                  : 'arc/backend/teavm/ClassCompat',
+    'java/lang/Class.getDeclaredClasses()[Ljava/lang/Class;': 'arc/backend/teavm/ClassCompat'
+]
 
-def adapt = { byte[] input ->
+// Renames types, and redirects methods to static ones of the same name in another
+// class (instance methods get their receiver as the first argument).
+ext.adaptClass = { byte[] input, Map<String, String> types, Map<String, String> methods ->
     def out = new ClassWriter(0)
     def fixCalls = new ClassVisitor(Opcodes.ASM9, out) {
         @Override
@@ -47,8 +54,9 @@ def adapt = { byte[] input ->
             return new MethodVisitor(Opcodes.ASM9, next) {
                 @Override
                 void visitMethodInsn(int op, String owner, String mname, String mdesc, boolean itf) {
-                    if ((owner + '.' + mname + mdesc) in compatMethods) {
-                        super.visitMethodInsn(Opcodes.INVOKESTATIC, compatOwner, mname, mdesc.replace('(', '(L' + owner + ';'), false)
+                    def target = methods[owner + '.' + mname + mdesc]
+                    if (target) {
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC, target, mname, op == Opcodes.INVOKESTATIC ? mdesc : mdesc.replace('(', '(L' + owner + ';'), false)
                     } else if (owner in renamed.values()) { // interfaces became classes
                         super.visitMethodInsn(op == Opcodes.INVOKEINTERFACE ? Opcodes.INVOKEVIRTUAL : op, owner, mname, mdesc, false)
                     } else {
@@ -60,8 +68,9 @@ def adapt = { byte[] input ->
                 void visitInvokeDynamicInsn(String iname, String idesc, Handle bsm, Object... args) {
                     def fixed = args.collect { a ->
                         if (!(a instanceof Handle)) return a
-                        if ((a.owner + '.' + a.name + a.desc) in compatMethods) {
-                            return new Handle(Opcodes.H_INVOKESTATIC, compatOwner, a.name, a.desc.replace('(', '(L' + a.owner + ';'), false)
+                        def target = methods[a.owner + '.' + a.name + a.desc]
+                        if (target) {
+                            return new Handle(Opcodes.H_INVOKESTATIC, target, a.name, a.tag == Opcodes.H_INVOKESTATIC ? a.desc : a.desc.replace('(', '(L' + a.owner + ';'), false)
                         }
                         if (a.owner in renamed.values() && a.tag == Opcodes.H_INVOKEINTERFACE) {
                             return new Handle(Opcodes.H_INVOKEVIRTUAL, a.owner, a.name, a.desc, false)
@@ -73,16 +82,17 @@ def adapt = { byte[] input ->
             }
         }
     }
-    new ClassReader(input).accept(new ClassRemapper(fixCalls, new SimpleRemapper(renamed)), 0)
+    new ClassReader(input).accept(new ClassRemapper(fixCalls, new SimpleRemapper(types)), 0)
     return out.toByteArray()
 }
+def adapt = { byte[] input -> adaptClass(input, renamed, compatMethods) }
 
 tasks.register('prepareMods') {
     group = 'build'
     description = 'Unpack the mods given with -PmodJars for a mod build.'
     inputs.files(modFiles)
     inputs.property('modNames', modFiles*.name)
-    inputs.file('mods.gradle')
+    inputs.files('mods.gradle', 'scripts.gradle')
     outputs.dir(modsDir)
     doLast {
         def root = modsDir.get().asFile
@@ -182,6 +192,7 @@ ${mains.collect { "        if(type == ${source(it)}.class) return new ${source(i
 """
         // Libraries don't take part in content parsing or settings.
         def libs = ['kotlin/', 'kotlinx/', 'org/jetbrains/', 'org/intellij/']
+        def scriptNames = prepareRhino(root)
         def packages = supers.keySet().findAll { c -> !libs.any { c.startsWith(it) } }.collect { it.contains('/') ? it.substring(0, it.lastIndexOf('/')).replace('/', '.') : '' }.toSet()
         def reflection = new File(root, 'java/arc/backend/teavm/ModReflection.java')
         reflection.parentFile.mkdirs()
@@ -190,6 +201,8 @@ ${mains.collect { "        if(type == ${source(it)}.class) return new ${source(i
 /** Generated by mods.gradle: read by TeavmReflectionPolicy, in the compiler. */
 class ModReflection{
     static final String[] packages = {${packages.sort().collect(quote).join(', ')}};
+    /** Every name in the mods' scripts; empty without scripts. */
+    static final String[] scriptNames = {${scriptNames.sort().collect(quote).join(', ')}};
 }
 """
         if (modFiles) logger.lifecycle("prepareMods: {} mod(s), {} classes, main classes: {}", modFiles.size(), supers.size(), mains.collect { it.replace('/', '.') } ?: 'none')

@@ -199,7 +199,7 @@ actually walked, not silently empty.
 | `core/Platform.java` | `getNet()` → offline `TeavmNetProvider`; `loadJar` throws (no URLClassLoader); Rhino bits removed |
 | `ClientLauncher.java` | `Runtime.maxMemory()` log dropped (not in classlib); currently also carries TEMP boot diagnostics (§7) |
 | `async/AsyncCore.java`, `async/PhysicsProcess.java` | run processes inline — no real parallelism exists under TeaVM, a thread pool would be pure overhead |
-| `mod/Scripts.java` | no-op script engine (Rhino ~350 classes, optional feature) |
+| `mod/Scripts.java` | in `scripts/none/`: logs that scripts need a mod build. Mod builds with scripts use `scripts/rhino/` (§5 item 21) |
 | `net/BeControl.java` | rewritten offline no-op — upstream pokes GitHub for BE updates, resolves its own jar via `getProtectionDomain()`, and `Runtime.exec()`s a restart script; all reference classlib APIs TeaVM lacks |
 | `net/Net.java` | `ExecutorService pingExecutor` → `TeavmSimpleExecutor` |
 | `net/Streamable.java` | `LinkedBlockingQueue` (absent from TeaVM) → nested wait/notify `ByteQueue` with identical contract |
@@ -820,6 +820,35 @@ session is everything since. Steps in order, with reasoning.)
     the missing class. Methods that a mod looks up by name through reflection
     are only found if something also calls them normally.
 
+21. **Script mods run in mod builds (`backend-teavm/scripts.gradle`).** Give
+    `-PmodJars` a JavaScript mod's zip and the build adds Rhino, the script
+    engine Mindustry uses, taken from the desktop jar. On the desktop Rhino
+    finds everything by name and creates classes while running. TeaVM allows
+    neither, but a mod build has the scripts in hand:
+
+    - Every word in the scripts goes into `ModReflection.scriptNames`, and
+      `TeavmReflectionPolicy` keeps the classes and members with those names.
+    - `prepareScripts` runs Rhino's own class generator at build time, once per
+      class a script passes to `extend()` or `JavaAdapter`. One generated class
+      serves all uses, so each override first asks whether this object defines
+      the function, and calls the superclass if not.
+    - Interfaces use `java.lang.reflect.Proxy`, which TeaVM supports.
+    - `scripts/rhino/rhino/WebBridge.java` is where Rhino's calls end up; the
+      redirects are bytecode edits listed at the top of `scripts.gradle`.
+
+    TeaVM needed more than 8 GB for this at first: it remembers every type it
+    has compared with every reflectable member. `slimReflectionAnalysis`
+    removes that bookkeeping from the compiler (three sets that only avoid
+    repeated work); it now peaks around 5.5 GB. A script build takes about 6 minutes
+    and its JS is about a third larger (0.6 MB more after compression).
+
+    **What can't work:** names a script puts together while running
+    (`Blocks["copper" + "Wall"]`), extending a class held in a variable
+    (`extend(base, {...})`), `extend()` with both a class and interfaces, and
+    the in-game JS console beyond names the scripts already use. The same
+    limits as for jar mods apply too. Scripts can make web requests, but only
+    to servers that allow it (CORS), as for any web page.
+
 ## 6. Verification status
 
 - `:backend-teavm:buildWeb` — **green** end to end (javac + annotation
@@ -855,6 +884,10 @@ session is everything since. Steps in order, with reasoning.)
 - Mod builds — green on `tools/fixtures/java-mod` (`mod-test.mjs --bundled`).
   A large mod outside this repo was also played: its building classes match
   the desktop game, and launching, saving, reloading and resuming work.
+- Script mods — `tools/fixtures/js-mod` prints the same results as on the
+  official v160.8 server (`--expect-lines`), and a world saved there opens. A
+  300-line script mod with its own dialogs and background web requests also
+  works, tested against a stand-in for the web API.
 - Not yet exercised:
   the full data-import → exit → reload UI path (file layer verified with a
   real export; the Settings dialog intermittently renders empty under

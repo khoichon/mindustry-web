@@ -1,4 +1,4 @@
-# Builds the offline game with Java mods compiled in, and uploads it as two
+# Builds the offline game with Java and JavaScript mods compiled in, and uploads it as two
 # artifacts (see offlinemode-build.yml for what they are). Run it from the
 # Actions tab, on your own fork if you like, with links to the mods' files.
 #
