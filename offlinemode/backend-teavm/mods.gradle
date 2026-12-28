@@ -92,7 +92,7 @@ tasks.register('prepareMods') {
     description = 'Unpack the mods given with -PmodJars for a mod build.'
     inputs.files(modFiles)
     inputs.property('modNames', modFiles*.name)
-    inputs.files('mods.gradle', 'scripts.gradle')
+    inputs.files('mods.gradle', 'scripts.gradle', mindustryJar)
     outputs.dir(modsDir)
     doLast {
         def root = modsDir.get().asFile

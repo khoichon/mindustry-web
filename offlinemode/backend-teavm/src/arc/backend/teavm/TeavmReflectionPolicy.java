@@ -119,6 +119,10 @@ public class TeavmReflectionPolicy extends SimpleReflectionPolicy{
         for(String name : new String[]{"arc", "mindustry", "java.lang", "java.util", "java.io", "java.net"}){
             selectPackage(name, true).reflectableMethods(mentioned::test).reflectableFields(mentioned::test);
         }
+        // scripts can use the jar mods in the same build
+        for(String name : ModReflection.packages){
+            selectPackage(name).reflectableMethods(mentioned::test).reflectableFields(mentioned::test);
+        }
         // constructors of the classes themselves
         selectClasses(c -> names.contains(c.name().substring(Math.max(c.name().lastIndexOf('.'), c.name().lastIndexOf('$')) + 1)))
             .reflectableMethods(m -> m.name().equals("<init>"));

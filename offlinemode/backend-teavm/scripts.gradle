@@ -125,7 +125,7 @@ tasks.register('prepareScripts') {
     onlyIf { hasScripts }
     inputs.dir(layout.buildDirectory.dir('classes/java/main'))
     inputs.dir(layout.buildDirectory.dir('mods'))
-    inputs.file('scripts.gradle')
+    inputs.files('scripts.gradle', mindustryJar)
     outputs.dir(scriptsDir)
     doLast {
         def out = scriptsDir.get().asFile
@@ -167,7 +167,7 @@ tasks.register('prepareScripts') {
         (scripts.values() + base).each { s ->
             (s =~ /\b(?:extend|JavaAdapter)\s*\(\s*([\w$.]+)/).each { extended << it[1].tokenize('.').last() }
             (s =~ /\bnew\s+([\w$.]+)\s*\(/).each { abstracts << it[1].tokenize('.').last() }
-            (s =~ /([\w$]+)\s*(?::|=[^=]|\([^()]*\)\s*\{)/).each { defined << it[1] }
+            (s =~ /([\w$]+)["']?\s*(?::|=[^=]|\([^()]*\)\s*\{)/).each { defined << it[1] }
         }
         def bases = table.findAll { c ->
             if (!(simple(c) in extended || simple(c) in abstracts)) return false
