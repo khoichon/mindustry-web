@@ -1,0 +1,5 @@
+sector: 5
+captureWave: 10
+difficulty: 1
+alwaysUnlocked: true
+rules: {winWave: 10}

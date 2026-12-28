@@ -1,0 +1,6 @@
+type: "mech"
+speed: 0.5
+health: 400
+hitSize: 12
+immunities: ["burning"]
+weapons: [{name: "large-weapon", reload: 40, x: 5, y: 0, bullet: {type: "ArtilleryBulletType", speed: 2, damage: 20, splashDamage: 15, splashDamageRadius: 20, lifetime: 60}}]

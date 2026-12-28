@@ -1,0 +1,7 @@
+type: "legs"
+legCount: 6
+legLength: 12
+speed: 0.6
+health: 300
+hitSize: 11
+hovering: true

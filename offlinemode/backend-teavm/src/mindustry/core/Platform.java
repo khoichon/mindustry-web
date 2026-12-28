@@ -6,6 +6,7 @@ import arc.math.*;
 import arc.struct.*;
 import arc.util.serialization.*;
 import mindustry.mod.*;
+import mindustry.mod.Mods.*;
 import mindustry.net.*;
 import mindustry.net.Net.*;
 import mindustry.type.*;
@@ -18,7 +19,7 @@ import mindustry.ui.FileChooser.*;
  *    browser has no raw sockets, so multiplayer rides WebRTC DataChannels
  *    with a signaling room (see WebRtcNetProvider + resources/net-glue.js);
  *  - loadJar() throws: jar mods would need URLClassLoader, which TeaVM
- *    doesn't implement -- only folder-based content mods can work offline;
+ *    doesn't implement. Only data (JSON) mods load into the normal build;
  *  - the Rhino Context script methods are gone (Scripts is stubbed).
  * Swapped in via source-set filtering in backend-teavm/build.gradle.
  */
@@ -26,7 +27,7 @@ public interface Platform{
 
     /** Dynamically creates a class loader for a jar file. This loader must be child-first. */
     default ClassLoader loadJar(Fi jar, ClassLoader parent) throws Exception{
-        throw new UnsupportedOperationException("Jar mods are not supported in the browser build.");
+        throw new ModLoadException("This is a Java mod, so it needs a mod build: a copy of the web game compiled together with the mod.");
     }
 
     /** Steam: Update lobby visibility.*/

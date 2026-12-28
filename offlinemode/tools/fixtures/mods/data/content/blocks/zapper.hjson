@@ -1,0 +1,18 @@
+type: "ItemTurret"
+size: 2
+health: 500
+range: 160
+reload: 25
+category: "turret"
+requirements: ["copper/50"]
+targetAir: true
+unitSort: "strongest"
+shootSound: "shoot"
+buildVisibility: "shown"
+coolant: {type: "ConsumeCoolant", amount: 0.2}
+shoot: {type: "ShootAlternate", spread: 4, shots: 2}
+ammoTypes: {
+  copper: {type: "BasicBulletType", speed: 4, damage: 12, lifetime: 45, width: 7, height: 9, hitEffect: "hitBulletSmall", fragBullets: 2, fragBullet: {type: "LaserBoltBulletType", speed: 3, damage: 3, lifetime: 15}}
+  testium: {type: "lightning", damage: 14, lightningLength: 12, status: "fixed-status"}
+}
+drawer: {type: "DrawTurret", parts: [{type: "RegionPart", suffix: "-barrel", progress: {type: "warmup", op: "delay", amount: 0.2}, moveY: -2}, {type: "ShapePart", progress: "recoil", circle: true, radius: 3, color: "ffffff"}]}

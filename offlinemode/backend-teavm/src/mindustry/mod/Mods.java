@@ -141,6 +141,11 @@ public class Mods implements Loadable{
 
             Events.fire(Trigger.importMod);
 
+            //web: scripts are skipped here (see Scripts), which would otherwise only show up in the log
+            if(loaded.root.child("scripts").findAll(f -> f.extEquals("js")).any()){
+                Core.app.post(() -> ui.showInfo("[accent]" + loaded.meta.displayName + "[] contains JavaScript, which needs a mod build to run. Only the rest of the mod will load."));
+            }
+
             return loaded;
         }catch(IOException e){
             dest.delete();

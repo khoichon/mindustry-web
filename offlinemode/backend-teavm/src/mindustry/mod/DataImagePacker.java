@@ -185,8 +185,9 @@ public class DataImagePacker{
             }
             for(var region : patchAtlas.getRegions()){
                 if(region != null){
-                    patchAtlas.getRegionMap().remove(region.name);
-                    patchAtlas.getDrawables().remove(region.name);
+                    //web: upstream removes these from patchAtlas, leaving pack()'s global entries pointing at disposed textures
+                    Core.atlas.getRegionMap().remove(region.name);
+                    Core.atlas.getDrawables().remove(region.name);
                 }
             }
 

@@ -1,0 +1,5 @@
+color: "66ff99"
+viscosity: 0.7
+temperature: 0.4
+effect: "fixed-status"
+coolant: true

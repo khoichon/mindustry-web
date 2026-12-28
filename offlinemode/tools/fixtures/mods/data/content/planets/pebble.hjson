@@ -1,0 +1,6 @@
+parent: "serpulo"
+radius: 0.3
+accessible: false
+hasAtmosphere: false
+mesh: {type: "NoiseMesh", seed: 5, divisions: 3, color1: "aa8866", color2: "886644", radius: 0.3, octaves: 2, persistence: 0.5, scale: 1, mag: 0.4, colorOct: 2, colorPersistence: 0.5, colorScale: 1, colorThreshold: 0.5}
+orbitRadius: 3
