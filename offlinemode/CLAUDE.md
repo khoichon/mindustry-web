@@ -45,6 +45,10 @@ tools/fixtures/java-mod/build.sh ../mindustry.jar /tmp/fixture-java.jar
   -PmodJars=/tmp/fixture-java.jar        # mod build: compiles jar mods in
 node tools/mod-test.mjs --bundled \
   --save tools/fixtures/java-mod-world.msav
+# Script mods go through -PmodJars as well. Zip tools/fixtures/js-mod, build
+# with it, then compare its output with the desktop game's:
+node tools/mod-test.mjs --bundled --save tools/fixtures/js-mod-world.msav \
+  --expect-lines tools/fixtures/js-mod-expected.txt
 ```
 
 Fast iteration loop: edit → `buildWeb` (~1 min) → `boot-test.mjs`. TeaVM
@@ -176,6 +180,13 @@ other in both directions; separate sourceSets cannot express that):
   files the annotation processors parse (its `\$` breaks them).
 - **`getDeclaredClasses()` throws** (TypeError) for a class with reflection
   data but no nested classes: use `ClassCompat.getDeclaredClasses`.
+- **Scripts** (`scripts.gradle`, `scripts/rhino/`): Rhino sees only members
+  whose names occur in the scripts. If a script fails with "is not a function"
+  or a missing property, check `TeavmReflectionPolicy.keepForScripts` first.
+- **`Method.invoke` of a void method returns JS `undefined`**, not null, and
+  `Proxy.newProxyInstance` needs a non-null class loader.
+- **Class lookups must return class literals from an array or switch**, not a
+  Map: TeaVM keeps reflection data for every class that could come out.
 - **Mod bytecode** (`mods.gradle`): when a class or method is retyped for
   TeaVM in game sources, desktop-compiled mods stop linking to it. Add the
   same change to `renamed`/`compatMethods` there.

@@ -23,4 +23,18 @@ public class ClassCompat{
             return new Class<?>[0];
         }
     }
+
+    /** Class.newInstance: TeaVM needs every candidate class to be constructible, this only the ones used. */
+    public static Object newInstance(Class<?> type) throws InstantiationException, IllegalAccessException{
+        try{
+            var constructor = type.getDeclaredConstructor();
+            constructor.setAccessible(true);
+            return constructor.newInstance();
+        }catch(java.lang.reflect.InvocationTargetException e){
+            if(e.getCause() instanceof RuntimeException r) throw r;
+            throw new RuntimeException(e.getCause());
+        }catch(NoSuchMethodException e){
+            throw new InstantiationException(type.getName());
+        }
+    }
 }

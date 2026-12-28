@@ -59,7 +59,7 @@ tasks.register('filterMindustrySources', Sync) {
         exclude 'mindustry/ClientLauncher.java'     // replaced: src/mindustry/ClientLauncher.java (no Runtime.maxMemory; LoadRenderer off, loading progress drives the page's boot overlay)
         exclude 'mindustry/async/AsyncCore.java'    // replaced: src/mindustry/async/AsyncCore.java (inline, no thread pool)
         exclude 'mindustry/async/PhysicsProcess.java' // replaced: src/mindustry/async/PhysicsProcess.java
-        exclude 'mindustry/mod/Scripts.java'        // replaced: src/mindustry/mod/Scripts.java (no Rhino)
+        exclude 'mindustry/mod/Scripts.java'        // replaced: scripts/*/mindustry/mod/Scripts.java (no Rhino; mod builds with scripts have it, see scripts.gradle)
         exclude 'mindustry/net/ArcNetProvider.java' // excluded: arcnet sockets don't exist in the browser; Platform.getNet() -> WebRtcNetProvider (WebRTC + signaling)
         // java.util.concurrent retypings (ExecutorService/Future ->
         // TeavmSimpleExecutor/TeavmFuture; LinkedBlockingQueue/CountDownLatch
@@ -277,7 +277,7 @@ tasks.register('generateAssetManifest') {
                 def rel = root.toPath().relativize(f.toPath()).toString()
                 if(!rel.startsWith('music/') && rel != 'index.html' && rel != 'asset-manifest.txt'
                     && rel != 'mindustry-standalone.html' // from an earlier buildStandalone
-                    && !rel.startsWith('src/') && !rel.endsWith('.js') && !rel.endsWith('.js.map')){
+                    && !rel.startsWith('src/') && (!rel.endsWith('.js') || rel.startsWith('scripts/')) && !rel.endsWith('.js.map')){
                     // "path\tsize": the size rides along so the browser-side
                     // asset cache (index.html) can hash the manifest text and
                     // invalidate when a same-named asset's bytes change.

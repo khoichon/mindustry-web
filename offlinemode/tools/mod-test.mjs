@@ -4,7 +4,7 @@
 //
 // Usage:
 //   node tools/mod-test.mjs [mod ...] [--save world.msav] [--expect-rejected]
-//                           [--bundled] [--screenshot out.png]
+//                           [--bundled] [--expect-lines file] [--screenshot out.png]
 //
 // Each mod is a folder (zipped on the fly) or a .zip/.jar file. The default is
 // every folder in tools/fixtures/mods. Mods are written straight into the
@@ -16,6 +16,9 @@
 // server) has every block and unit of the data fixture; it is opened by default.
 //
 // --bundled installs nothing and checks the mods compiled in with -PmodJars.
+//
+// --expect-lines: the lines that scripts print as "check ..." must be exactly
+// those in the file, in order. js-mod-expected.txt is from the v160.8 server.
 //
 // The mod list comes from window.__msModState, set by
 // backend-teavm/src/mindustry/teavm/ModState.java once loading finishes.
@@ -31,12 +34,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, '../backend-teavm/build/web');
 
 const args = process.argv.slice(2);
-let screenshot = null, expectRejected = false, save = null, fixtureWorld = false, bundled = false;
+let screenshot = null, expectRejected = false, save = null, fixtureWorld = false, bundled = false, expectLines = null;
 const mods = [];
 for(let i = 0; i < args.length; i++){
     if(args[i] === '--screenshot') screenshot = args[++i];
     else if(args[i] === '--save') save = path.resolve(args[++i]);
     else if(args[i] === '--bundled') bundled = true;
+    else if(args[i] === '--expect-lines') expectLines = fs.readFileSync(args[++i], 'utf8').trim().split('\n');
     else if(args[i] === '--expect-rejected') expectRejected = true;
     else mods.push(path.resolve(args[i]));
 }
@@ -150,6 +154,12 @@ try{
         else if(!Object.keys(world).length) failures.push('the save contains no modded blocks or units');
         if(fixtureWorld && Object.keys(world ?? {}).length !== 7) failures.push('expected the 4 blocks and 3 units of the data fixture');
         for(const l of lines.slice(before)) if(l.includes('[E]')) failures.push('error in world: ' + l.slice(0, 300));
+    }
+    if(expectLines){
+        const printed = lines.map(l => l.replace(/\x1b\[\d+m/g, '').match(/\.js\]: (check .*)/)?.[1]).filter(Boolean);
+        for(let i = 0; i < Math.max(printed.length, expectLines.length); i++){
+            if(printed[i] !== expectLines[i]) failures.push(`script printed "${printed[i]}" instead of "${expectLines[i]}"`);
+        }
     }
     const panel = await page.evaluate(() => document.getElementById('ms-diag')?.innerText);
     if(panel) failures.push('the page shows its error panel: ' + panel.split('\n')[0]);
