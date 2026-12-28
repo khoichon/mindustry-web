@@ -158,9 +158,10 @@ tasks.register('prepareScripts') {
         def urls = ([new File(mods, "rhino")] + compiled + configurations.compileClasspath.files.toList() + [jar]).collect { it.toURI().toURL() } as URL[]
         def loader = new URLClassLoader(urls, ClassLoader.platformClassLoader)
         def load = { String c -> Class.forName(c.replace('/', '.'), false, loader) }
+        // getModifiers(), not .modifiers: that would call a static get(String) such as Http's
         table = table.findAll { c ->
             if (c.startsWith('rhino/')) return true
-            try { return java.lang.reflect.Modifier.isPublic(load(c).modifiers) } catch (Throwable ignored) { return false }
+            try { return java.lang.reflect.Modifier.isPublic(load(c).getModifiers()) } catch (Throwable ignored) { return false }
         }
 
         def extended = [] as Set, abstracts = [] as Set, defined = [] as Set
@@ -171,7 +172,7 @@ tasks.register('prepareScripts') {
         }
         def bases = table.findAll { c ->
             if (!(simple(c) in extended || simple(c) in abstracts)) return false
-            def mods0 = load(c).modifiers
+            def mods0 = load(c).getModifiers()
             if (java.lang.reflect.Modifier.isInterface(mods0) || java.lang.reflect.Modifier.isFinal(mods0)) return false
             return simple(c) in extended || java.lang.reflect.Modifier.isAbstract(mods0)
         }.toList()

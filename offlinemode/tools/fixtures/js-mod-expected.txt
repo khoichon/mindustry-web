@@ -4,6 +4,7 @@ check bean = true
 check seq = a,b,c
 check lambda = 2 2.0,3.0,4.0
 check java = ba
+check http = 8000
 check js error = Cannot read property "nothing" from null
 check java error = IllegalStateException
 check done = fixture-js

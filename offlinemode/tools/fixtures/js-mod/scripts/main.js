@@ -9,6 +9,7 @@ check("bean", Items.copper.localizedName.length > 0 && Items.copper.hidden === f
 check("seq", Seq.with("b", "a", "c").sort().toString(","));
 check("lambda", Seq.with(1, 2, 3, 4).count(boolf(i => i > 2)) + " " + Seq.with(1, 2, 3).map(i => i + 1).toString(","));
 check("java", new java.lang.StringBuilder("ab").reverse().toString());
+check("http", Http.get("http://localhost/").timeout); // Http has a static get(String), which once hid it from the build
 try{
     null.nothing;
 }catch(e){
