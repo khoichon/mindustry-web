@@ -22,17 +22,17 @@ public class ModState{
     public static void publish(){
         Jval mods = Jval.newArray();
         for(LoadedMod mod : Vars.mods.list()){
-            Jval buildings = Jval.newObject();
+            Jval buildings = Jval.newObject(), errors = Jval.newArray();
             for(Block block : Vars.content.blocks()){
                 if(block.minfo.mod != mod || !block.hasBuilding()) continue;
                 try{
                     buildings.put(block.name, block.newBuilding().getClass().getName());
                 }catch(Throwable t){ //runs mod code, which must not stop the report
-                    buildings.put(block.name, t.toString());
+                    errors.add(block.name + "'s building: " + t);
                 }
             }
 
-            Jval errors = Jval.newArray(), content = Jval.newArray(), overrides = Jval.newArray();
+            Jval content = Jval.newArray(), overrides = Jval.newArray();
             var files = mod.root.child("content").findAll(f -> true).map(f -> f.nameWithoutExtension());
             for(Seq<Content> list : Vars.content.getContentMap()){
                 for(Content c : list){
@@ -49,7 +49,9 @@ public class ModState{
                 .put("name", mod.name)
                 .put("file", mod.file.name())
                 .put("state", mod.state.name())
+                .put("title", arc.util.Strings.stripColors(mod.meta.displayName))
                 .put("java", mod.isJava())
+                .put("code", mod.main != null || mod.root.child("scripts").findAll(f -> f.extEquals("js")).any())
                 .put("errors", errors)
                 .put("content", content)
                 .put("buildings", buildings)

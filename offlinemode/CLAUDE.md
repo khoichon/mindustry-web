@@ -49,6 +49,10 @@ node tools/mod-test.mjs --bundled \
 # with it, then compare its output with the desktop game's:
 node tools/mod-test.mjs --bundled --save tools/fixtures/js-mod-world.msav \
   --expect-lines tools/fixtures/js-mod-expected.txt
+node tools/web-proxy-test.mjs            # blocked web requests and the proxy
+                                         # question; needs no build. Other
+                                         # tests never see that question
+                                         # (navigator.webdriver)
 ```
 
 Fast iteration loop: edit → `buildWeb` (~1 min) → `boot-test.mjs`. TeaVM

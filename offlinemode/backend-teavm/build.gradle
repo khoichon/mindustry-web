@@ -27,6 +27,15 @@ tasks.register('filterArcCoreSources', Sync) {
         exclude 'arc/util/NativeUtils.java' // replaced: src/arc/util/NativeUtils.java (no-op)
         // arc/graphics/Pixmap.java is NOT excluded -- it's patched in place
         // in the Arc checkout itself (see /pixmap-patch.diff), not replaced.
+
+        // Our executors run tasks inline, in the browser's frame callback,
+        // where TeaVM can't wait for an answer: requests were never sent. A
+        // thread can wait. Also, a request that fails has no status here,
+        // which has to be an error as on the desktop.
+        filesMatching('arc/util/Http.java') {
+            filter { it.replace('Http.exec.submit(() -> block(success));', 'Threads.daemon("HTTP", () -> block(success));')
+                .replace('int code = connection.getResponseCode();', 'int code = connection.getResponseCode(); if(code <= 0) throw new IOException("Could not connect to " + url.getHost());') }
+        }
     }
     // Arc extension modules Mindustry's core depends on (its own build.gradle
     // lists flabel/freetype/g3d/fx/arcnet; freetype's JNI-bound FreeType.java
@@ -40,6 +49,10 @@ tasks.register('filterArcCoreSources', Sync) {
         exclude 'arc/freetype/FreeType.java' // replaced: src/arc/freetype/FreeType.java (opentype.js + Canvas2D)
     }
     into arcCoreFiltered
+    doLast {
+        def http = new File(arcCoreFiltered.get().asFile, 'arc/util/Http.java').text
+        if (!http.contains('Threads.daemon("HTTP"') || !http.contains('Could not connect to')) throw new GradleException('Http.java has changed: update filterArcCoreSources')
+    }
 }
 
 // Same treatment for Mindustry's core/src: staged copy with the files we
@@ -277,7 +290,8 @@ tasks.register('generateAssetManifest') {
                 def rel = root.toPath().relativize(f.toPath()).toString()
                 if(!rel.startsWith('music/') && rel != 'index.html' && rel != 'asset-manifest.txt'
                     && rel != 'mindustry-standalone.html' // from an earlier buildStandalone
-                    && !rel.startsWith('src/') && (!rel.endsWith('.js') || rel.startsWith('scripts/')) && !rel.endsWith('.js.map')){
+                    && !rel.startsWith('src/') && !rel.startsWith('libcurl/') // loaded when first needed
+                    && (!rel.endsWith('.js') || rel.startsWith('scripts/')) && !rel.endsWith('.js.map')){
                     // "path\tsize": the size rides along so the browser-side
                     // asset cache (index.html) can hash the manifest text and
                     // invalidate when a same-named asset's bytes change.
@@ -292,8 +306,9 @@ tasks.register('generateAssetManifest') {
         if(bundle.exists()){
             def extra = '\n' +
                 'setting.webnocache.name = Disable asset cache (web)\n' +
-                'setting.webnocache.info = Skips the IndexedDB asset cache. Reload the page to apply.\n'
-            if(!bundle.text.contains('setting.webnocache.name')) bundle.append(extra, 'UTF-8')
+                'setting.webnocache.info = Skips the IndexedDB asset cache. Reload the page to apply.\n' +
+                'setting.webproxy.name = Web proxy...\n'
+            if(!bundle.text.contains('setting.webproxy.name')) bundle.append(extra, 'UTF-8')
         }
         println "asset manifest: ${out.count('\n') - 1} entries"
     }
@@ -351,6 +366,8 @@ tasks.register('buildStandalone') {
         }
         new File(dir, 'music').eachFileRecurse { f -> if(f.isFile()) paths << dir.toPath().relativize(f.toPath()).toString() }
 
+        paths << 'libcurl/libcurl_full.js' // see web-proxy.js
+
         out.withWriter('UTF-8') { w ->
             w << '''<!doctype html>
 <html>
@@ -390,7 +407,7 @@ __msResize();
 <script>
 '''
             // game scripts, in the same order index.html loads them
-            for(String js : ['opentype.min.js', 'freetype-glue.js', 'net-glue.js', 'mindustry.js']){
+            for(String js : ['opentype.min.js', 'freetype-glue.js', 'net-glue.js', 'web-proxy.js', 'mindustry.js']){
                 def text = new File(dir, js).getText('UTF-8')
                 text = text.replace('</script', '<\\/script').replace('<!--', '<\\!--')
                 if(text.endsWith('\n')) text = text.substring(0, text.length() - 1)
