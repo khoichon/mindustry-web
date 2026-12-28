@@ -1,0 +1,8 @@
+name: "fixture-java"
+displayName: "Java Fixture"
+author: "mindustry-web tests"
+description: "Exercises what a compiled mod needs from a mod build."
+main: "fixture.FixtureMod"
+version: "1.0"
+minGameVersion: 160
+java: true

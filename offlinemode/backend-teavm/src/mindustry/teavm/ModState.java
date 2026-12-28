@@ -8,7 +8,7 @@ import mindustry.ctype.*;
 import mindustry.game.EventType.SaveLoadEvent;
 import mindustry.gen.Groups;
 import mindustry.mod.Mods.LoadedMod;
-import mindustry.world.Tile;
+import mindustry.world.*;
 import org.teavm.jso.JSBody;
 
 /**
@@ -22,6 +22,11 @@ public class ModState{
     public static void publish(){
         Jval mods = Jval.newArray();
         for(LoadedMod mod : Vars.mods.list()){
+            Jval buildings = Jval.newObject();
+            for(Block block : Vars.content.blocks()){
+                if(block.minfo.mod == mod && block.hasBuilding()) buildings.put(block.name, block.newBuilding().getClass().getName());
+            }
+
             Jval errors = Jval.newArray(), content = Jval.newArray(), overrides = Jval.newArray();
             var files = mod.root.child("content").findAll(f -> true).map(f -> f.nameWithoutExtension());
             for(Seq<Content> list : Vars.content.getContentMap()){
@@ -42,6 +47,7 @@ public class ModState{
                 .put("java", mod.isJava())
                 .put("errors", errors)
                 .put("content", content)
+                .put("buildings", buildings)
                 .put("overrides", overrides));
         }
         set("__msModState", mods.toString());

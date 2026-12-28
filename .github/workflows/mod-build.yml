@@ -1,0 +1,96 @@
+# Builds the offline game with Java mods compiled in, and uploads it as two
+# artifacts (see offlinemode-build.yml for what they are). Run it from the
+# Actions tab, on your own fork if you like, with links to the mods' files.
+#
+# This never deploys anything and has read-only access. Still, only use mods you
+# trust: their code ends up in the page you open.
+name: Mod build
+
+on:
+  workflow_dispatch:
+    inputs:
+      mods:
+        description: 'Links to mod files (.jar or .zip), separated by spaces'
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  # Must match the mindustry submodule's release, as in offlinemode-build.yml.
+  JAR_URL: https://github.com/Anuken/Mindustry/releases/download/v160.8/Mindustry.jar
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download the mods
+        env:
+          MODS: ${{ inputs.mods }}
+        run: |
+          mkdir mods
+          set -f # links may contain ? or *
+          n=0
+          for url in $MODS; do
+            case "$url" in
+              https://*) ;;
+              *) echo "::error::Not an https link: $url"; exit 1 ;;
+            esac
+            n=$((n + 1))
+            name=$(basename "${url%%[?#]*}" | tr -c 'A-Za-z0-9._\n-' '_')
+            echo "downloading $url"
+            curl -fL --proto '=https' --proto-redir '=https' --retry 3 -o "mods/$n-$name" "$url"
+            unzip -tqq "mods/$n-$name" || { echo "::error::Not a jar or zip file: $url"; exit 1; }
+          done
+
+      - name: Fetch Mindustry jar (asset source)
+        run: curl -fL --retry 3 -o mindustry.jar "$JAR_URL"
+
+      - name: Build
+        working-directory: offlinemode
+        run: |
+          set -o pipefail
+          jars=$(find "$GITHUB_WORKSPACE/mods" -type f | sort -V | paste -sd, -)
+          ./gradlew --no-daemon :backend-teavm:buildStandalone "-PmodJars=$jars" \
+            "-Dorg.gradle.java.home=$JAVA_HOME" 2>&1 | tee build.log
+
+      - name: Explain a failed build
+        if: failure()
+        working-directory: offlinemode
+        run: |
+          {
+            echo '### The mod build failed'
+            echo 'If classes or methods are listed as not found, the mod uses Java features that browsers have no equivalent for.'
+            echo '```'
+            grep -hE 'was not found|-PmodJars|contains the game|contain different versions|error:' build.log | sort -u | head -40
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Package
+        working-directory: offlinemode/backend-teavm/build/web
+        run: |
+          mv mindustry-standalone.html "$GITHUB_WORKSPACE/mindustry-offline-modded.html"
+          zip -qr "$GITHUB_WORKSPACE/mindustry-offline-modded.zip" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mindustry-offline-modded.zip
+          path: mindustry-offline-modded.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mindustry-offline-modded.html
+          path: mindustry-offline-modded.html
+          if-no-files-found: error

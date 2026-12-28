@@ -4,7 +4,7 @@
 //
 // Usage:
 //   node tools/mod-test.mjs [mod ...] [--save world.msav] [--expect-rejected]
-//                           [--screenshot out.png]
+//                           [--bundled] [--screenshot out.png]
 //
 // Each mod is a folder (zipped on the fly) or a .zip/.jar file. The default is
 // every folder in tools/fixtures/mods. Mods are written straight into the
@@ -14,6 +14,8 @@
 // dialog and lets it run: it must contain modded blocks or units and log no
 // errors. tools/fixtures/data-mod-world.msav (made with the official v160.8
 // server) has every block and unit of the data fixture; it is opened by default.
+//
+// --bundled installs nothing and checks the mods compiled in with -PmodJars.
 //
 // The mod list comes from window.__msModState, set by
 // backend-teavm/src/mindustry/teavm/ModState.java once loading finishes.
@@ -29,15 +31,16 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, '../backend-teavm/build/web');
 
 const args = process.argv.slice(2);
-let screenshot = null, expectRejected = false, save = null, fixtures = false;
+let screenshot = null, expectRejected = false, save = null, fixtures = false, bundled = false;
 const mods = [];
 for(let i = 0; i < args.length; i++){
     if(args[i] === '--screenshot') screenshot = args[++i];
     else if(args[i] === '--save') save = path.resolve(args[++i]);
+    else if(args[i] === '--bundled') bundled = true;
     else if(args[i] === '--expect-rejected') expectRejected = true;
     else mods.push(path.resolve(args[i]));
 }
-if(!mods.length){
+if(!mods.length && !bundled){
     const dir = path.join(here, 'fixtures/mods');
     for(const name of fs.readdirSync(dir)) mods.push(path.join(dir, name));
     fixtures = true;
@@ -148,6 +151,8 @@ try{
         if(fixtures && Object.keys(world ?? {}).length !== 7) failures.push('expected the 4 blocks and 3 units of the data fixture');
         for(const l of lines.slice(before)) if(l.includes('[E]')) failures.push('error in world: ' + l.slice(0, 300));
     }
+    const panel = await page.evaluate(() => document.getElementById('ms-diag')?.innerText);
+    if(panel) failures.push('the page shows its error panel: ' + panel.split('\n')[0]);
     if(screenshot){
         fs.mkdirSync(path.dirname(path.resolve(screenshot)), {recursive: true});
         await page.screenshot({path: screenshot});
@@ -159,7 +164,7 @@ try{
         if(loaded.length) failures.push('expected no mods, got ' + loaded.map(m => m.name));
         if(!lines.some(l => l.includes('needs a mod build'))) failures.push('no "needs a mod build" message was logged');
     }else{
-        if(loaded.length !== mods.length) failures.push(`${loaded.length} of ${mods.length} mods loaded`);
+        if(bundled ? !loaded.length : loaded.length !== mods.length) failures.push(`${loaded.length} of ${mods.length} mods loaded`);
         for(const m of loaded){
             if(m.state !== 'enabled') failures.push(`${m.name}: state is ${m.state}`);
             for(const e of m.errors) failures.push(`${m.name}: error in ${e}`);

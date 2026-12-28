@@ -31,9 +31,9 @@ def renamed = [
     'java/util/concurrent/ExecutorService': 'arc/util/TeavmSimpleExecutor',
     'java/util/concurrent/Future'         : 'arc/util/TeavmFuture'
 ]
-// Class methods TeaVM lacks -> static methods with the same name in ModCompat.
-def compatOwner = 'arc/backend/teavm/ModCompat'
-def compatMethods = ['java/lang/Class.isAnonymousClass()Z'] as Set
+// Class methods TeaVM lacks or gets wrong -> static methods with the same name in ClassCompat.
+def compatOwner = 'arc/backend/teavm/ClassCompat'
+def compatMethods = ['java/lang/Class.isAnonymousClass()Z', 'java/lang/Class.getDeclaredClasses()[Ljava/lang/Class;'] as Set
 
 def adapt = { byte[] input ->
     def out = new ClassWriter(0)

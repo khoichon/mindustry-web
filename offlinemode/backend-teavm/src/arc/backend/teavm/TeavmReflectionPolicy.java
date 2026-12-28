@@ -80,6 +80,8 @@ public class TeavmReflectionPolicy extends SimpleReflectionPolicy{
             "mindustry.world.meta.BuildVisibility", "mindustry.world.meta.Env"
         }){
             selectClass(name).reflectableFields(f -> STATIC.test(f) && PUBLIC.test(f));
+        }
+
         // Mod builds (mods.gradle): mods get what the game's own classes get,
         // plus lookup by class name, since mod JSON may say "type: my.mod.MyWall".
         for(String name : ModReflection.packages){

@@ -40,6 +40,11 @@ node tools/mod-test.mjs [mod ...]        # installs mods (default: the
                                          # fixtures), fails on any content
                                          # error, opens a save full of the
                                          # fixture's blocks and units
+tools/fixtures/java-mod/build.sh ../mindustry.jar /tmp/fixture-java.jar
+./gradlew :backend-teavm:buildWeb \
+  -PmodJars=/tmp/fixture-java.jar        # mod build: compiles jar mods in
+node tools/mod-test.mjs --bundled \
+  --save tools/fixtures/java-mod-world.msav
 ```
 
 Fast iteration loop: edit → `buildWeb` (~1 min) → `boot-test.mjs`. TeaVM
@@ -169,6 +174,11 @@ other in both directions; separate sourceSets cannot express that):
   TeaVM alike) — implemented for `Block.java` in
   `rewriteTeavmIncompatible`; the replacement text must stay out of
   files the annotation processors parse (its `\$` breaks them).
+- **`getDeclaredClasses()` throws** (TypeError) for a class with reflection
+  data but no nested classes: use `ClassCompat.getDeclaredClasses`.
+- **Mod bytecode** (`mods.gradle`): when a class or method is retyped for
+  TeaVM in game sources, desktop-compiled mods stop linking to it. Add the
+  same change to `renamed`/`compatMethods` there.
 - **Coroutines**: `Thread.yield`/`wait`/`sleep` are suspension points
   that THROW when reached from a native JS callback (the RAF frame loop).
   Conversely, a coroutine worker only runs when another thread suspends —

@@ -1,0 +1,6 @@
+type: "fixture.CounterBlock"
+size: 1
+health: 90
+step: 5
+requirements: ["copper/1"]
+category: "effect"
