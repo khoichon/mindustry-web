@@ -40,6 +40,17 @@ function site(req, res){
         if(host === 'cors.test') res.setHeader('Access-Control-Allow-Origin', '*');
         if(req.url === '/redirect') return res.writeHead(302, {Location: 'http://other.test/final'}).end();
         if(req.url === '/to-local') return res.writeHead(302, {Location: 'http://127.0.0.1/secret'}).end();
+        if(req.url === '/to-localhost') return res.writeHead(302, {Location: 'http://localhost./secret'}).end();
+        if(host === 'simple.test'){ // allows reading, but knows nothing of preflights
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            if(req.method === 'OPTIONS') return res.writeHead(404).end();
+        }
+        if(req.url === '/slow'){
+            let left = 8;
+            const timer = setInterval(() => { res.write('x'); if(!--left){ clearInterval(timer); res.end(); } }, 400);
+            return;
+        }
+        if(req.url === '/late') return setTimeout(() => res.end('late'), 1500);
         if(req.url === '/binary') return res.end(binary);
         if(req.url === '/missing') return res.writeHead(404).end('no such page');
         res.setHeader('X-Test', 'yes');
@@ -110,7 +121,7 @@ try{
     page.on('pageerror', e => check('no page errors', false, e.message));
     await page.goto(pageUrl);
     const reload = async(config) => {
-        await page.evaluate(c => { localStorage.setItem('mindustryweb.proxy.test', '1'); if(c) localStorage.setItem('mindustryweb.proxy', JSON.stringify(c)); }, config);
+        await page.evaluate(c => { localStorage.setItem('mindustryweb.proxy.test', '20000'); if(c) localStorage.setItem('mindustryweb.proxy', JSON.stringify(c)); }, config);
         await page.reload();
         seen.length = reached.length = connections = 0;
     };
@@ -169,7 +180,52 @@ try{
     await page.click('#msproxy-no');
     await answer();
 
+    await reload({url: wispUrl, sites: ['http://blocked.test']});
+    await start('http://blocked.test/to-localhost');
+    text = await dialog();
+    check('also when it is written with a final dot', text.includes('local address') && !reached.some(a => a.startsWith('localhost')), [text, reached]);
+    await page.click('#msproxy-no');
+    await answer();
+
+    await reload({url: wispUrl, sites: ['http://blocked.test']});
+    r = await page.evaluate(() => new Promise(resolve => {
+        const xhr = new XMLHttpRequest(), results = [];
+        const go = url => { xhr.open('GET', url); xhr.onreadystatechange = () => { if(xhr.readyState === 4) next(); }; xhr.send(); };
+        const next = () => { results.push(xhr.responseText || xhr.response); if(results.length === 3) resolve(results); else go(results.length === 1 ? 'http://cors.test/' : 'http://blocked.test/again'); };
+        setTimeout(resolve, 8000, results);
+        go('http://blocked.test/');
+    }));
+    check('one request object can be used again', r.join() === 'hello from blocked.test,hello from cors.test,hello from blocked.test', r);
+
+    await reload({url: wispUrl});
+    await page.evaluate(() => {
+        window.results = [];
+        for(const url of ['http://blocked.test/', 'http://blocked.test/late']){
+            const xhr = new XMLHttpRequest();
+            xhr.open('GET', url);
+            xhr.onreadystatechange = () => { if(xhr.readyState === 4) results.push(xhr.status); };
+            xhr.send();
+        }
+    });
+    await dialog();
+    await page.click('#msproxy-no');
+    await new Promise(r => setTimeout(r, 3000));
+    check('refusing also covers requests already under way', !await open() && await page.evaluate(() => results.join()) === '0,0', await page.evaluate(() => results));
+
     await reload();
+    await start('http://simple.test/', 'POST', {}, 'x');
+    await dialog();
+    await page.click('#msproxy-no');
+    r = await answer();
+    check('a refused POST still goes out directly, once', r.text === 'hello from simple.test' && seen.filter(s => s.method === 'POST').length === 1 && !connections, [r, seen]);
+
+    await page.evaluate(() => localStorage.setItem('mindustryweb.proxy.test', '1500'));
+    await page.evaluate(c => localStorage.setItem('mindustryweb.proxy', JSON.stringify(c)), {url: wispUrl, sites: ['http://blocked.test']});
+    await page.reload();
+    r = await request('http://blocked.test/slow');
+    check('a slow download is not cut off', r.text === 'xxxxxxxx', r);
+
+    await reload({url: wispUrl});
     await start('http://blocked.test/post', 'POST', {}, '{"a":1}');
     await dialog();
     check('a blocked POST was not sent directly', !seen.some(s => s.method === 'POST'), seen);

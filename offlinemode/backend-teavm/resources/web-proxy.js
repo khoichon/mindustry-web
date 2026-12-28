@@ -15,7 +15,8 @@
 
 var DEFAULT_URL = 'wss://anura.pro/';
 var KEY = 'mindustryweb.proxy';
-var TIMEOUT = 60000;
+var TIMEOUT = 60000; // without any data
+try { TIMEOUT = +localStorage.getItem(KEY + '.test') || TIMEOUT; } catch (e) {}
 
 var once = {};    // origins allowed until the page is reloaded
 var denied = {};  // origins refused until the page is reloaded
@@ -48,7 +49,7 @@ function canAsk() {
 
 // The proxy can't reach the player's own network, only its own.
 function isLocal(host) {
-    host = host.replace(/^\[|\]$/g, '').toLowerCase();
+    host = host.replace(/^\[|\]$|\.+$/g, '').toLowerCase();
     return host.indexOf('.') < 0 && host.indexOf(':') < 0 || /\.(local|localhost|internal)$/.test(host) ||
         /^(0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^(::1?$|::ffff:|f[cd]|fe[89ab])/.test(host) && host.indexOf(':') >= 0;
 }
@@ -229,7 +230,7 @@ function loadLibcurl() {
         var embedded = (window.__MINDUSTRY_EMBEDDED__ || {})['libcurl/libcurl_full.js'];
         script.src = embedded ? URL.createObjectURL(new Blob([atob(embedded)], { type: 'text/javascript' })) : 'libcurl/libcurl_full.js';
         script.onerror = function () { loading = null; reject(new Error('libcurl.js did not load')); };
-        script.onload = function () { libcurl.load_wasm().then(resolve, reject); };
+        script.onload = function () { libcurl.load_wasm().then(resolve, function (e) { loading = null; reject(e); }); };
         document.head.append(script);
     }).then(function () {
         libcurl.logger = function (type, text) { console.log('[proxy] ' + text); };
@@ -250,13 +251,27 @@ async function proxied(method, url, headers, body) {
     await loadLibcurl();
     wispError = '';
     libcurl.set_websocket(config().url);
-    var abort = new AbortController(), timer = setTimeout(function () { abort.abort(); }, TIMEOUT);
+    var abort = new AbortController(), timer;
+    // starts over whenever something arrives: a large mod may take a while
+    function wait() {
+        clearTimeout(timer);
+        timer = setTimeout(function () { abort.abort(); }, TIMEOUT);
+    }
+    async function read(res) {
+        var chunks = [], reader = res.body && res.body.getReader(), part;
+        while (reader && !(part = await reader.read()).done) {
+            chunks.push(part.value);
+            wait();
+        }
+        return new Blob(chunks).arrayBuffer();
+    }
     try {
         for (var hop = 0; hop < 10; hop++) {
+            wait();
             var res = await libcurl.fetch(url, { method: method, headers: headers, body: body || undefined, redirect: 'manual', signal: abort.signal });
             var next = [301, 302, 303, 307, 308].indexOf(res.status) >= 0 && res.headers.get('location');
-            if (!next) return { status: res.status, statusText: res.statusText, headers: res.raw_headers, body: await res.arrayBuffer() };
-            await res.arrayBuffer();
+            if (!next) return { status: res.status, statusText: res.statusText, headers: res.raw_headers, body: await read(res) };
+            await read(res);
             var from = new URL(url), to = new URL(next, url);
             if (!/^https?:$/.test(to.protocol) || from.protocol === 'https:' && to.protocol === 'http:') throw new Error(from.host + ' redirects to an unencrypted address');
             if (isLocal(to.hostname)) throw new Error(from.host + ' redirects to a local address');
@@ -296,6 +311,9 @@ var Native = window.XMLHttpRequest;
 class ProxyRequest extends Native {
     open(method, url) {
         this.ms = { method: method.toUpperCase(), url: new URL(url, location.href), headers: {} };
+        // an earlier answer from the proxy hides the real properties
+        (this.msAnswer || []).forEach(function (k) { delete this[k]; }, this);
+        this.msAnswer = null;
         super.open.apply(this, arguments);
     }
 
@@ -313,9 +331,10 @@ class ProxyRequest extends Native {
         this.onreadystatechange = null;
         function finish() { self.onreadystatechange = report; if (report) report.call(self, new Event('readystatechange')); }
         function viaProxy(failure) {
+            if (denied[origin]) return refused(); // while this one was under way
             var allowed = !failure && (once[origin] || config().sites.indexOf(origin) >= 0);
             Promise.resolve(allowed || ask(origin, failure)).then(function (ok) {
-                if (!ok) return finish(); // as a request that failed
+                if (!ok) return refused();
                 return proxied(ms.method, ms.url.href, ms.headers, body).then(function (res) {
                     var type = self.responseType, text = res.headers.filter(function (h) { return !/^(content-(encoding|length)|transfer-encoding)$/i.test(h[0]); })
                         .concat([['content-length', res.body.byteLength]]).map(function (h) { return h[0] + ': ' + h[1]; }).join('\r\n');
@@ -328,7 +347,8 @@ class ProxyRequest extends Native {
                             return all.length ? all.map(function (h) { return h[1]; }).join(', ') : null;
                         }
                     };
-                    for (var k in values) Object.defineProperty(self, k, { value: values[k] });
+                    for (var k in values) Object.defineProperty(self, k, { value: values[k], configurable: true });
+                    self.msAnswer = Object.keys(values);
                     finish();
                 }, function (e) {
                     console.warn('[proxy] ' + ms.url.host + ': ' + e.message);
@@ -337,18 +357,32 @@ class ProxyRequest extends Native {
                 });
             });
         }
+        var sent = false, held = false;
+        function onSent() { sent = true; }
+        // The request fails, except one that was held back below: without a
+        // proxy it goes out as it would have without this script.
+        function refused() {
+            if (!held) return finish();
+            self.upload.removeEventListener('load', onSent);
+            var type = self.responseType;
+            self.open(ms.method, ms.url.href);
+            for (var k in ms.headers) self.setRequestHeader(k, ms.headers[k]);
+            self.responseType = type;
+            self.onreadystatechange = report;
+            Native.prototype.send.call(self, body);
+        }
         if (once[origin] || config().sites.indexOf(origin) >= 0) return viaProxy();
 
-        var sent = false;
         if (ms.method !== 'GET' && ms.method !== 'HEAD') {
             // A listener here makes the browser ask the server for permission
             // before sending. Otherwise the server might act on a request whose
             // answer is then blocked, and a second time through the proxy.
-            this.upload.addEventListener('load', function () { sent = true; });
+            this.upload.addEventListener('load', onSent);
         }
         this.addEventListener('loadend', function () {
             if (self.status !== 0 || sent) return finish();
             blockedByBrowser(ms.url).then(function (blocked) {
+                held = ms.method !== 'GET' && ms.method !== 'HEAD';
                 if (blocked) viaProxy();
                 else finish();
             });

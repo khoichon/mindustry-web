@@ -22,17 +22,17 @@ public class ModState{
     public static void publish(){
         Jval mods = Jval.newArray();
         for(LoadedMod mod : Vars.mods.list()){
-            Jval buildings = Jval.newObject();
+            Jval buildings = Jval.newObject(), errors = Jval.newArray();
             for(Block block : Vars.content.blocks()){
                 if(block.minfo.mod != mod || !block.hasBuilding()) continue;
                 try{
                     buildings.put(block.name, block.newBuilding().getClass().getName());
                 }catch(Throwable t){ //runs mod code, which must not stop the report
-                    buildings.put(block.name, t.toString());
+                    errors.add(block.name + "'s building: " + t);
                 }
             }
 
-            Jval errors = Jval.newArray(), content = Jval.newArray(), overrides = Jval.newArray();
+            Jval content = Jval.newArray(), overrides = Jval.newArray();
             var files = mod.root.child("content").findAll(f -> true).map(f -> f.nameWithoutExtension());
             for(Seq<Content> list : Vars.content.getContentMap()){
                 for(Content c : list){
