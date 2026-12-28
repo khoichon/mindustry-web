@@ -456,6 +456,12 @@ public class Mods implements Loadable{
 
     /** Removes a mod file and marks it for requiring a restart. */
     public void removeMod(LoadedMod mod){
+        if(mod.file.type() == Files.FileType.internal){
+            setEnabled(mod, false);
+            ui.showInfo("[accent]" + mod.meta.displayName + "[] is compiled into this version of the game, so it was disabled instead of deleted.");
+            return;
+        }
+
         boolean deleted = true;
 
         if(mod.loader != null){
@@ -520,6 +526,9 @@ public class Mods implements Loadable{
         Seq.with(modDirectory.list())
         .retainAll(f -> f.extEquals("jar") || f.extEquals("zip") || (f.isDirectory() && Structs.contains(metaFiles, meta -> resolveRoot(f).child(meta).exists())))
         .each(candidates::add);
+
+        //web: mods compiled into this build. Last, so that they win over an imported copy
+        for(String file : ModRegistry.files) candidates.add(Core.files.internal(file));
 
         // Add Steam workshop mods
         platform.getWorkshopContent(LoadedMod.class)
@@ -1157,25 +1166,20 @@ public class Mods implements Loadable{
                 }
             }
 
+            //web: classes can't be loaded at runtime. ModRegistry has the mods that were compiled into this build
             ClassLoader loader = null;
             Mod mainMod;
+            Class<?> main = ModRegistry.type(mainClass);
             Fi mainFile = zip;
 
-            if(android){
-                mainFile = mainFile.child("classes.dex");
-            }else{
-                String[] path = (mainClass.replace('.', '/') + ".class").split("/");
-                for(String str : path){
-                    if(!str.isEmpty()){
-                        mainFile = mainFile.child(str);
-                    }
-                }
+            for(String str : (mainClass.replace('.', '/') + ".class").split("/")){
+                if(!str.isEmpty()) mainFile = mainFile.child(str);
             }
 
             //make sure the main class exists before loading it; if it doesn't just don't put it there
             //if the mod is explicitly marked as java, try loading it anyway
             if(
-                (mainFile.exists() || meta.java) &&
+                (main != null || meta.java || mainFile.exists()) &&
                 !skipModLoading() &&
                 Core.settings.getBool("mod-" + baseName + "-enabled", true) &&
                 Version.isAtLeast(meta.minGameVersion) &&
@@ -1184,26 +1188,10 @@ public class Mods implements Loadable{
                 !skipModCode &&
                 initialize
             ){
-                if(ios){
-                    throw new ModLoadException("Java class mods are not supported on iOS.");
-                }
-
-                loader = platform.loadJar(sourceFile, mainLoader);
-                mainLoader.addChild(loader);
-                Class<?> main = Class.forName(mainClass, true, loader);
-
-                //detect mods that incorrectly package mindustry in the jar
-                if((main.getSuperclass().getName().equals("mindustry.mod.Plugin") || main.getSuperclass().getName().equals("mindustry.mod.Mod")) &&
-                    main.getSuperclass().getClassLoader() != Mod.class.getClassLoader()){
-                    throw new ModLoadException(
-                        "This mod/plugin has loaded Mindustry dependencies from its own class loader. " +
-                        "You are incorrectly including Mindustry dependencies in the mod JAR - " +
-                        "make sure Mindustry is declared as `compileOnly` in Gradle, and that the JAR is created with `runtimeClasspath`!"
-                    );
-                }
+                if(main == null) platform.loadJar(sourceFile, mainLoader); //always throws, with an explanation
 
                 metas.put(main, meta);
-                mainMod = (Mod)main.getDeclaredConstructor().newInstance();
+                mainMod = ModRegistry.create(main);
             }else{
                 mainMod = null;
             }

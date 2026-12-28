@@ -195,7 +195,9 @@ teavm {
 // Convenience task: copy the compiled JS next to index.html so the whole
 // thing can be served (or eventually inlined) as one unit.
 tasks.register('assembleWeb', Copy) {
-    dependsOn 'generateJavaScript'
+    dependsOn 'generateJavaScript', 'prepareMods'
+    from(modsDir.map { it.dir('web') }) // mod builds only: bundled-mods/
+    doFirst { delete layout.buildDirectory.dir('web/bundled-mods') } // left over from an earlier mod build
     from(layout.buildDirectory.dir('generated/teavm/js'))
     from('resources')
     into layout.buildDirectory.dir('web')
@@ -218,8 +220,10 @@ tasks.register('assembleWeb', Copy) {
 // Sprites that newer code references but an older jar lacks render as the
 // error texture.
 // Monorepo layout first (mindustry-web root), then this machine's reference.
-def mindustryJar = providers.gradleProperty('mindustryJar')
+ext.mindustryJar = providers.gradleProperty('mindustryJar')
     .orElse(['../../mindustry.jar', '/Users/chon/code/mindustry-web/mindustry.jar'].find { file(it).exists() } ?: '../../mindustry.jar')
+
+apply from: 'mods.gradle'
 
 def assetDirs = ['sprites/', 'sprites/fallback/', 'fonts/', 'sounds/', 'music/', 'maps/',
                  'bundles/', 'shaders/', 'vfxshaders/', 'bloomshaders/', 'cursors/',
