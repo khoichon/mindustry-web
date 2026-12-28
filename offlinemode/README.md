@@ -846,8 +846,33 @@ session is everything since. Steps in order, with reasoning.)
     (`Blocks["copper" + "Wall"]`), extending a class held in a variable
     (`extend(base, {...})`), `extend()` with both a class and interfaces, and
     the in-game JS console beyond names the scripts already use. The same
-    limits as for jar mods apply too. Scripts can make web requests, but only
-    to servers that allow it (CORS), as for any web page.
+    limits as for jar mods apply too. For web requests, see the next item.
+
+22. **Blocked web requests can use a proxy (`resources/web-proxy.js`).** Java's
+    `HttpURLConnection`, and so Arc's `Http`, is `XMLHttpRequest` here.
+    Browsers only let a page read answers from servers that allow it (CORS),
+    which stops many mods and downloads that work on the desktop. The script
+    replaces `XMLHttpRequest`: a request goes out directly first, and if the
+    browser hides the answer (and not if the site is down), a dialog asks whether to reach that site through a
+    [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) server.
+
+    - `Http` first had to work at all. Its tasks ran inline in the frame
+      callback, where TeaVM can't wait, so no request was ever sent and the
+      mod browser stayed empty. `filterArcCoreSources` now gives each request
+      a thread, and makes a failed one an error instead of status -1.
+    - Nothing connects to a proxy before the player agrees, for each site. The
+      default server, `wss://anura.pro/`, is run by a third party and can be
+      changed in the dialog or in Settings → Developer options → Web proxy.
+    - HTTP and TLS run in the page (`resources/libcurl/`, libcurl.js 0.7.5
+      from npm, LGPL-3.0-or-later, loaded only when needed). The proxy sees
+      the player's IP address and the host, but not the contents of https.
+      For plain http it sees everything, and the dialog says so.
+    - Redirects to another site drop the login headers. Redirects from https
+      to http, and to local addresses, are refused.
+    - Requests don't say which mod made them, so the dialog lists every
+      enabled mod that contains code.
+    - A server that needs a password (Wisp v2) works; the password is kept
+      only until the tab closes.
 
 ## 6. Verification status
 
@@ -888,6 +913,10 @@ session is everything since. Steps in order, with reasoning.)
   official v160.8 server (`--expect-lines`), and a world saved there opens. A
   300-line script mod with its own dialogs and background web requests also
   works, tested against a stand-in for the web API.
+- Web proxy — `tools/web-proxy-test.mjs`, against sites and a Wisp server on
+  the same machine. Not tested: a successful https request, because the test
+  machine's network replaces certificates (which libcurl.js refused, as it
+  should), and public Wisp servers.
 - Not yet exercised:
   the full data-import → exit → reload UI path (file layer verified with a
   real export; the Settings dialog intermittently renders empty under
