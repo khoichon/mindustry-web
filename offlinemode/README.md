@@ -790,6 +790,36 @@ session is everything since. Steps in order, with reasoning.)
     fixed: `DataImagePacker.unload()` left the global atlas pointing at
     disposed patch textures (upstream has the same bug).
 
+20. **Mod builds: jar mods compiled into the game (`backend-teavm/mods.gradle`).**
+    TeaVM can't load classes at runtime, so `-PmodJars=a.jar,b.jar` adds the
+    mods to the compilation instead:
+
+    ```bash
+    ./gradlew :backend-teavm:buildStandalone -PmodJars=/path/a.jar,/path/b.jar
+    ```
+
+    `prepareMods` unpacks the jars; renames `ExecutorService`/`Future` to
+    this port's replacements (the game's own fields were retyped, so a mod
+    wouldn't link otherwise); redirects two `Class` methods to `ClassCompat`;
+    and generates `ModRegistry`, which `Mods.loadMod` asks for the main class.
+    The jar minus its classes is served from `bundled-mods/`, and sprites,
+    bundles, maps and JSON content load from there the usual way. The game's
+    version check, dependencies and enable/disable switches work as before; a
+    compiled-in mod can be disabled but not deleted. Without `-PmodJars` the
+    generated sources are empty. `.github/workflows/mod-build.yml` does the
+    same on GitHub from a list of links; it never deploys.
+
+    Found on the way: TeaVM 0.15.0's `Class.getDeclaredClasses()` throws a
+    TypeError for a class with reflection data but no nested classes.
+    `Block.initBuilding` swallows it, so a block class inheriting its building
+    from its superclass got the base `Building`, and saves containing it
+    failed to load. No vanilla block has that shape, but mods do.
+
+    **What can't work:** native libraries, raw sockets and files, generating
+    classes at runtime, and JDK classes TeaVM lacks; the build stops and names
+    the missing class. Methods that a mod looks up by name through reflection
+    are only found if something also calls them normally.
+
 ## 6. Verification status
 
 - `:backend-teavm:buildWeb` — **green** end to end (javac + annotation
@@ -822,6 +852,9 @@ session is everything since. Steps in order, with reasoning.)
 - `mod-test.mjs` — green on the data fixture, in the menu and in a world.
   Three public data mods (Meld, Echo Fleet, Xanthia) load together with the
   same content warnings as the official v160.8 server prints, and no errors.
+- Mod builds — green on `tools/fixtures/java-mod` (`mod-test.mjs --bundled`).
+  A large mod outside this repo was also played: its building classes match
+  the desktop game, and launching, saving, reloading and resuming work.
 - Not yet exercised:
   the full data-import → exit → reload UI path (file layer verified with a
   real export; the Settings dialog intermittently renders empty under

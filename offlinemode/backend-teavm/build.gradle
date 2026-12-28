@@ -113,6 +113,10 @@ tasks.register('rewriteTeavmIncompatible') {
             def out = pBraced.matcher(s).replaceAll(matchResult -> qr(isBlockInit ? hop(matchResult.group(1)) : ''))
             out = pOneLine.matcher(out).replaceAll('')
             out = pTernary.matcher(out).replaceAll('$1')
+            // Throws for a class without nested classes (see ClassCompat). Here
+            // that cut the walk short, so a Block subclass that inherits its
+            // building from its superclass got the base Building instead.
+            if(isBlockInit) out = out.replace('current.getDeclaredClasses()', 'arc.backend.teavm.ClassCompat.getDeclaredClasses(current)')
             if(out != s){ f.text = out; files++ }
         }
         logger.lifecycle("rewriteTeavmIncompatible: rewrote isAnonymousClass in {} file(s)", files)
@@ -195,7 +199,9 @@ teavm {
 // Convenience task: copy the compiled JS next to index.html so the whole
 // thing can be served (or eventually inlined) as one unit.
 tasks.register('assembleWeb', Copy) {
-    dependsOn 'generateJavaScript'
+    dependsOn 'generateJavaScript', 'prepareMods'
+    from(modsDir.map { it.dir('web') }) // mod builds only: bundled-mods/
+    doFirst { delete layout.buildDirectory.dir('web/bundled-mods') } // left over from an earlier mod build
     from(layout.buildDirectory.dir('generated/teavm/js'))
     from('resources')
     into layout.buildDirectory.dir('web')
@@ -218,8 +224,10 @@ tasks.register('assembleWeb', Copy) {
 // Sprites that newer code references but an older jar lacks render as the
 // error texture.
 // Monorepo layout first (mindustry-web root), then this machine's reference.
-def mindustryJar = providers.gradleProperty('mindustryJar')
+ext.mindustryJar = providers.gradleProperty('mindustryJar')
     .orElse(['../../mindustry.jar', '/Users/chon/code/mindustry-web/mindustry.jar'].find { file(it).exists() } ?: '../../mindustry.jar')
+
+apply from: 'mods.gradle'
 
 def assetDirs = ['sprites/', 'sprites/fallback/', 'fonts/', 'sounds/', 'music/', 'maps/',
                  'bundles/', 'shaders/', 'vfxshaders/', 'bloomshaders/', 'cursors/',
@@ -253,7 +261,7 @@ tasks.register('generateAssetManifest') {
     // The whole web tree (minus this task's own output) is the input set, so
     // the manifest -- and its build stamp -- regenerate whenever ANY shipped
     // file changes, including the JS bundles the asset walk itself skips.
-    inputs.files(webDir.get().asFileTree.matching { exclude 'asset-manifest.txt' })
+    inputs.files(webDir.get().asFileTree.matching { exclude 'asset-manifest.txt', 'mindustry-standalone.html' })
     outputs.file(webDir.map { it.file('asset-manifest.txt') })
     doLast {
         def out = new StringBuilder()
@@ -268,6 +276,7 @@ tasks.register('generateAssetManifest') {
             if(f.isFile()){
                 def rel = root.toPath().relativize(f.toPath()).toString()
                 if(!rel.startsWith('music/') && rel != 'index.html' && rel != 'asset-manifest.txt'
+                    && rel != 'mindustry-standalone.html' // from an earlier buildStandalone
                     && !rel.startsWith('src/') && !rel.endsWith('.js') && !rel.endsWith('.js.map')){
                     // "path\tsize": the size rides along so the browser-side
                     // asset cache (index.html) can hash the manifest text and

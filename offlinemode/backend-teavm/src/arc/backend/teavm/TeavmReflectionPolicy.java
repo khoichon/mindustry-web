@@ -81,5 +81,14 @@ public class TeavmReflectionPolicy extends SimpleReflectionPolicy{
         }){
             selectClass(name).reflectableFields(f -> STATIC.test(f) && PUBLIC.test(f));
         }
+
+        // Mod builds (mods.gradle): mods get what the game's own classes get,
+        // plus lookup by class name, since mod JSON may say "type: my.mod.MyWall".
+        for(String name : ModReflection.packages){
+            selectPackage(name)
+                .foundByName()
+                .reflectableFields(f -> INSTANCE.test(f) && !TRANSIENT.test(f))
+                .reflectableMethods(m -> m.name().equals("<init>"));
+        }
     }
 }

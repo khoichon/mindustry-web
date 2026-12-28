@@ -12,4 +12,4 @@ Read this file **before** creating an issue to check if it is already here.
 - **Some mods will make the game crash during initialisation:** Mods are not supported, as this build is still very experimental. Maybe in the future.
 
 ## Offline mode
-- **"This is a Java mod, so it needs a mod build":** The offline game is compiled ahead of time and can't run code from a mod you import. Mods made only of JSON/HJSON, sprites, sounds and maps work; Java and Kotlin mods (`.jar`) are refused, and the scripts of JavaScript mods are skipped.
+- **"This is a Java mod, so it needs a mod build":** The offline game is compiled ahead of time and can't run code from a mod you import. Mods made only of JSON/HJSON, sprites, sounds and maps work; Java and Kotlin mods (`.jar`) are refused, and the scripts of JavaScript mods are skipped. To play with a Java mod, make a copy of the game that includes it: fork this repository, open the Actions tab, run "Mod build" with links to the mods' `.jar` files, and download the result. Mods that use features browsers don't have will fail to build.
