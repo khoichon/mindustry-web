@@ -31,7 +31,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, '../backend-teavm/build/web');
 
 const args = process.argv.slice(2);
-let screenshot = null, expectRejected = false, save = null, fixtures = false, bundled = false;
+let screenshot = null, expectRejected = false, save = null, fixtureWorld = false, bundled = false;
 const mods = [];
 for(let i = 0; i < args.length; i++){
     if(args[i] === '--screenshot') screenshot = args[++i];
@@ -43,7 +43,7 @@ for(let i = 0; i < args.length; i++){
 if(!mods.length && !bundled){
     const dir = path.join(here, 'fixtures/mods');
     for(const name of fs.readdirSync(dir)) mods.push(path.join(dir, name));
-    fixtures = true;
+    fixtureWorld = !save;
     save ??= path.join(here, 'fixtures/data-mod-world.msav');
 }
 
@@ -148,7 +148,7 @@ try{
         console.log('[mod-test] world', JSON.stringify(world));
         if(!world) failures.push('the save did not open');
         else if(!Object.keys(world).length) failures.push('the save contains no modded blocks or units');
-        if(fixtures && Object.keys(world ?? {}).length !== 7) failures.push('expected the 4 blocks and 3 units of the data fixture');
+        if(fixtureWorld && Object.keys(world ?? {}).length !== 7) failures.push('expected the 4 blocks and 3 units of the data fixture');
         for(const l of lines.slice(before)) if(l.includes('[E]')) failures.push('error in world: ' + l.slice(0, 300));
     }
     const panel = await page.evaluate(() => document.getElementById('ms-diag')?.innerText);
@@ -164,7 +164,11 @@ try{
         if(loaded.length) failures.push('expected no mods, got ' + loaded.map(m => m.name));
         if(!lines.some(l => l.includes('needs a mod build'))) failures.push('no "needs a mod build" message was logged');
     }else{
-        if(bundled ? !loaded.length : loaded.length !== mods.length) failures.push(`${loaded.length} of ${mods.length} mods loaded`);
+        const expected = bundled ? fs.readdirSync(path.join(webDir, 'bundled-mods')).length : mods.length;
+        if(!expected || loaded.length !== expected) failures.push(`${loaded.length} of ${expected} mods loaded`);
+        // printed by the Java fixture, which checks itself
+        const own = loaded.some(m => m.name === 'fixture-java') && lines.filter(l => l.includes('[fixture-java]'));
+        if(own && !(own.length && own.every(l => l.includes('all checks passed')))) failures.push('fixture-java: ' + (own.join('; ') || 'its checks did not run'));
         for(const m of loaded){
             if(m.state !== 'enabled') failures.push(`${m.name}: state is ${m.state}`);
             for(const e of m.errors) failures.push(`${m.name}: error in ${e}`);

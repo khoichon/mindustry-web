@@ -53,6 +53,7 @@ jobs:
             curl -fL --proto '=https' --proto-redir '=https' --retry 3 -o "mods/$n-$name" "$url"
             unzip -tqq "mods/$n-$name" || { echo "::error::Not a jar or zip file: $url"; exit 1; }
           done
+          [ "$n" -gt 0 ] || { echo "::error::No links given"; exit 1; }
 
       - name: Fetch Mindustry jar (asset source)
         run: curl -fL --retry 3 -o mindustry.jar "$JAR_URL"

@@ -23,6 +23,9 @@ ext.modsDir = layout.buildDirectory.dir('mods')
 def modFiles = (providers.gradleProperty('modJars').getOrElse('')).split(',').collect { it.trim() }.findAll { it }.collect { rootProject.file(it) }
 // Served over HTTP and listed in a line-based manifest, so keep names plain.
 def assetName = { File f -> f.name.replaceAll(/[^\w.\-]/, '_') }
+modFiles.groupBy(assetName).each { name, same ->
+    if (same.size() > 1) throw new GradleException("-PmodJars: rename one of these, their file names are too similar: ${same.join(', ')}")
+}
 
 // Types this port replaces because TeaVM lacks them. The game's own fields and
 // methods were retyped the same way, so a mod compiled against the desktop game
@@ -114,6 +117,7 @@ tasks.register('prepareMods') {
                             throw new GradleException("${mod.name} contains the game's own class ${name}. The mod must depend on Mindustry as compileOnly.")
                         }
                         def target = new File(classes, name)
+                        if (!target.toPath().normalize().startsWith(classes.toPath())) throw new GradleException("${mod.name} has a class with an invalid path: ${name}")
                         if (target.exists()) {
                             // Two mods may ship the same library. Kotlin's is compatible
                             // across versions, so the first one wins.
@@ -122,7 +126,15 @@ tasks.register('prepareMods') {
                         }
                         def reader = new ClassReader(bytes)
                         supers[reader.className] = reader.superName
-                        info[name] = [access: reader.access, original: Arrays.hashCode(bytes)]
+                        def constructible = false
+                        reader.accept(new ClassVisitor(Opcodes.ASM9) {
+                            @Override
+                            MethodVisitor visitMethod(int access, String m, String desc, String sig, String[] ex) {
+                                if (m == '<init>' && desc == '()V' && (access & Opcodes.ACC_PUBLIC)) constructible = true
+                                return null
+                            }
+                        }, ClassReader.SKIP_CODE)
+                        info[name] = [main: constructible && (reader.access & Opcodes.ACC_PUBLIC) && !(reader.access & Opcodes.ACC_ABSTRACT), original: Arrays.hashCode(bytes)]
                         from[name] = mod.name
                         target.parentFile.mkdirs()
                         target.bytes = adapt(bytes)
@@ -134,7 +146,7 @@ tasks.register('prepareMods') {
         supers.each { cls, parent ->
             def p = parent
             while (supers[p]) p = supers[p]
-            if (p in ['mindustry/mod/Mod', 'mindustry/mod/Plugin'] && !(info[cls + '.class'].access & Opcodes.ACC_ABSTRACT)) mains << cls
+            if (p in ['mindustry/mod/Mod', 'mindustry/mod/Plugin'] && info[cls + '.class'].main) mains << cls
         }
 
         def quote = { '"' + it.replace('\\', '\\\\').replace('"', '\\"') + '"' }
@@ -148,6 +160,14 @@ public class ModRegistry{
     /** Asset paths of the mod files, relative to the web root. */
     public static final String[] files = {${modFiles.collect { quote('bundled-mods/' + assetName(it)) }.join(', ')}};
 
+    /** @return whether this mod file is one of those above, and not an imported one. */
+    public static boolean has(String path){
+        for(String file : files){
+            if(file.equals(path)) return true;
+        }
+        return false;
+    }
+
     /** @return the class with this name if it is a compiled-in mod's main class, or null. */
     public static Class<?> type(String name){
         switch(name){
@@ -155,7 +175,7 @@ ${mains.collect { "            case ${quote(it.replace('/', '.'))}: return ${sou
         }
     }
 
-    public static Mod create(Class<?> type){
+    public static Mod create(Class<?> type) throws Exception{
 ${mains.collect { "        if(type == ${source(it)}.class) return new ${source(it)}();\n" }.join()}        throw new IllegalArgumentException(type.getName());
     }
 }

@@ -1169,7 +1169,7 @@ public class Mods implements Loadable{
             //web: classes can't be loaded at runtime. ModRegistry has the mods that were compiled into this build
             ClassLoader loader = null;
             Mod mainMod;
-            Class<?> main = ModRegistry.type(mainClass);
+            Class<?> main = ModRegistry.has(sourceFile.path()) ? ModRegistry.type(mainClass) : null;
             Fi mainFile = zip;
 
             for(String str : (mainClass.replace('.', '/') + ".class").split("/")){

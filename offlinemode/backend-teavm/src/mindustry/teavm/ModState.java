@@ -24,7 +24,12 @@ public class ModState{
         for(LoadedMod mod : Vars.mods.list()){
             Jval buildings = Jval.newObject();
             for(Block block : Vars.content.blocks()){
-                if(block.minfo.mod == mod && block.hasBuilding()) buildings.put(block.name, block.newBuilding().getClass().getName());
+                if(block.minfo.mod != mod || !block.hasBuilding()) continue;
+                try{
+                    buildings.put(block.name, block.newBuilding().getClass().getName());
+                }catch(Throwable t){ //runs mod code, which must not stop the report
+                    buildings.put(block.name, t.toString());
+                }
             }
 
             Jval errors = Jval.newArray(), content = Jval.newArray(), overrides = Jval.newArray();
@@ -34,7 +39,7 @@ public class ModState{
                     if(!(c instanceof MappableContent m)) continue;
                     if(c.minfo.mod == mod) content.add(m.name);
                     //modified vanilla content keeps no owner, only the file that changed it
-                    else if(c.minfo.mod == null && c.minfo.sourceFile != null && files.contains(m.name)) overrides.add(m.name);
+                    else if(mod.enabled() && c.minfo.mod == null && c.minfo.sourceFile != null && files.contains(m.name)) overrides.add(m.name);
                 }
             }
             for(Content c : mod.erroredContent){
